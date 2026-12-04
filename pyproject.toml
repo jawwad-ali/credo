@@ -1,7 +1,7 @@
 [project]
-name = "payments-platform"
+name = "credo"
 version = "0.1.0"
-description = "Production-grade payments platform (MVP) — double-entry ledger, Stripe, Kafka, reconciliation."
+description = "Credo — production-grade payments API with a double-entry ledger, Stripe, Kafka, and reconciliation."
 requires-python = ">=3.12"
 
 # ----------------------------------------------------------------------------

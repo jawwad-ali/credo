@@ -1,5 +1,5 @@
 # Local development stack. Kafka is added in Phase 3; Phase 0 is app + Postgres + Redis.
-name: payments-platform
+name: credo
 
 services:
   app:

@@ -39,9 +39,9 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level)
 
     app = FastAPI(
-        title="Payments API",
+        title="Credo",
         version="0.1.0",
-        description="Production-grade payments platform (MVP) — Phase 0 skeleton.",
+        description="Production-grade payments API with a double-entry ledger — Phase 0 skeleton.",
         lifespan=lifespan,
     )
 

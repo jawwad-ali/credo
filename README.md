@@ -1,41 +1,59 @@
-# Payments Platform (MVP)
+# Credo
 
-A production-grade payments API with a double-entry ledger, Stripe (test mode),
-Kafka event processing, and daily reconciliation. Learning + portfolio project —
-**no real money, Stripe TEST mode only**. Full spec: [`payment-platform-plan.md`](./payment-platform-plan.md).
+**Production-grade payments API with a double-entry ledger** — Stripe (test mode), Kafka event processing, and daily reconciliation. Built with FastAPI, PostgreSQL, Redis, and Docker.
 
-Built phase by phase. **This is Phase 0 — the skeleton.** No payment logic yet.
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
+![CI](https://img.shields.io/github/actions/workflow/status/jawwad-ali/credo/ci.yml?style=flat-square&label=CI)
+![Last commit](https://img.shields.io/github/last-commit/jawwad-ali/credo?style=flat-square)
 
-## Stack
+> ***Credo*** is Latin for *"I trust"* — the root of the word **credit**. Every payment is an act of trust; a double-entry ledger is how you keep it honest.
 
-Python 3.12 · FastAPI · SQLAlchemy 2.0 (async) · PostgreSQL · Redis · Alembic ·
-Docker / Compose · GitHub Actions · (Kafka, Stripe, k6, AWS arrive in later phases.)
+> ⚠️ **Learning + portfolio project. No real money — Stripe TEST mode only.** Built phase by phase. Full spec: [`payment-platform-plan.md`](./payment-platform-plan.md). **Current status: Phase 0 (skeleton).**
 
-## What Phase 0 delivers
+## About
 
-- FastAPI app (factory + lifespan) with clear module boundaries.
-- Structured JSON logging with a per-request **correlation ID** (`X-Request-ID`).
-- Async **Postgres** engine and **Redis** client, wired and cleaned up on shutdown.
-- `GET /healthz` (liveness) and `GET /readyz` (readiness: checks DB + Redis).
-- Alembic configured (async) — ready for the Phase 1 schema.
-- Tests, `ruff` (lint+format), `mypy --strict`, and **GitHub Actions CI**.
-- Multi-stage `Dockerfile` (non-root) and `docker-compose` (app + Postgres + Redis).
+Credo is a payments backend designed the way a real one has to be: correct under concurrency, reliable under failure, and provably scalable. It centers on a double-entry ledger (every peso accounted for), idempotent write APIs (no double charges), an outbox-backed Kafka event flow (no lost events), and a daily reconciliation job that flags ledger-vs-provider breaks. A polished Next.js dashboard sits on top.
+
+## Engineering focus (what it demonstrates)
+
+- **Double-entry ledger** — immutable entries; `sum(debits) == sum(credits)` enforced and tested; money stored as integer minor units (never floats).
+- **Idempotency** — every write API keyed by `Idempotency-Key`; replays return the stored response, mismatched bodies return `409`.
+- **Event-driven** — the transactional **outbox pattern** over Kafka; idempotent consumers (exactly-once *effects* over at-least-once delivery).
+- **Reconciliation** — a scheduled job that compares the ledger against the provider and records every break.
+- **Ops** — structured JSON logs with a per-request correlation ID, liveness/readiness probes, Docker, CI/CD, and a k6-proven scaling story.
+
+## Tech stack
+
+| Layer | Choice |
+|------|--------|
+| API | Python 3.12 · FastAPI · Pydantic v2 |
+| Data | PostgreSQL · SQLAlchemy 2.0 (async) · Alembic |
+| Cache / rate limit | Redis |
+| Events | Kafka + outbox *(Phase 3)* |
+| Payments | Stripe, test mode *(Phase 2)* |
+| Frontend | Next.js · React · TypeScript *(Phase 8)* |
+| Infra | Docker · docker-compose · GitHub Actions · k6 · AWS free tier |
 
 ## Project layout
 
 ```
 app/
-  main.py            # app factory + lifespan
-  core/              # config, JSON logging, correlation-id middleware
-  db/                # async engine, session, Base
-  cache/             # async Redis client
-  health/            # /healthz + /readyz (router → service → schemas)
-  api/v1/            # versioned API router (business routes attach here later)
-alembic/             # migration environment (async)
-tests/               # pytest (async)
+  main.py          app factory + lifespan
+  core/            config, JSON logging, correlation-id middleware
+  db/              async engine, session, Base
+  cache/           async Redis client
+  health/          /healthz + /readyz  (router -> service -> schemas)
+  api/v1/          versioned API router (business routes attach here)
+alembic/           async migration environment
+tests/             pytest (async)
 ```
 
-## Run it
+## Getting started
 
 ### With Docker (full stack)
 
@@ -47,14 +65,14 @@ docker compose up --build
 # Ready:  http://localhost:8000/readyz    ->  200 when Postgres + Redis are up
 ```
 
-### Locally (app only; needs Postgres + Redis reachable for /readyz)
+### Locally (app only)
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate         # Windows (PowerShell)
-# source .venv/bin/activate    # macOS/Linux
+.venv\Scripts\activate          # Windows (PowerShell)
+# source .venv/bin/activate     # macOS/Linux
 pip install -r requirements-dev.txt
-cp .env.example .env           # adjust if needed
+cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
@@ -67,4 +85,21 @@ mypy app tests        # strict type checking
 pytest                # tests
 ```
 
-**Phase 0 is done when:** CI is green and `/healthz` returns `{"status":"ok"}`.
+## Roadmap
+
+| Phase | Scope | Status |
+|------:|-------|:------:|
+| 0 | Skeleton: app, logging, health, Docker, CI | ✅ |
+| 1 | Core payments + double-entry ledger + idempotency | ⬜ |
+| 2 | Stripe test mode + webhooks | ⬜ |
+| 3 | Kafka + outbox + idempotent ledger consumer | ⬜ |
+| 4 | Notification microservice | ⬜ |
+| 5 | Reconciliation (local → Lambda + EventBridge) | ⬜ |
+| 6 | Scale & prove (indexes, partitioning, k6) | ⬜ |
+| 7 | Deploy to AWS free tier | ⬜ |
+| 8 | Next.js dashboard | ⬜ |
+| 9 | Case-study page | ⬜ |
+
+## License
+
+[MIT](./LICENSE) © Ali Jawwad
