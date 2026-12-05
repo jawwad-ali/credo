@@ -32,9 +32,37 @@ from app.core.config import Settings, get_settings
 from app.core.security import hash_api_key
 from app.db.session import get_db
 from app.main import create_app
+from app.payments.stripe_gateway import PaymentIntentResult, StripeGateway, get_payment_gateway
 
 _API_KEY = "test-key"
+_WEBHOOK_SECRET = "whsec_test_secret"
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+class _FakeStripeGateway(StripeGateway):
+    """Test gateway: fakes PaymentIntent creation (no network) while keeping the
+    real webhook signature verification (local crypto) inherited from StripeGateway."""
+
+    async def create_payment_intent(
+        self,
+        *,
+        amount_minor: int,
+        currency: str,
+        idempotency_key: str,
+        metadata: dict[str, str],
+    ) -> PaymentIntentResult:
+        payment_id = metadata.get("payment_id", "unknown")
+        return PaymentIntentResult(
+            id=f"pi_test_{payment_id}",
+            client_secret=f"pi_test_{payment_id}_secret",
+            status="requires_payment_method",
+        )
+
+
+def _fake_gateway() -> _FakeStripeGateway:
+    return _FakeStripeGateway(
+        Settings(stripe_webhook_secret=_WEBHOOK_SECRET, stripe_secret_key="sk_test_fake")
+    )
 
 
 @pytest.fixture(scope="session")
@@ -92,6 +120,7 @@ async def api_client(db_engine: AsyncEngine) -> AsyncGenerator[AsyncClient, None
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[get_settings] = lambda: Settings(api_key_hash=hash_api_key(_API_KEY))
+    app.dependency_overrides[get_payment_gateway] = _fake_gateway
 
     transport = ASGITransport(app=app)
     async with AsyncClient(

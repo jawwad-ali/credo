@@ -26,7 +26,7 @@ class CreatePaymentRequest(BaseModel):
 
 
 class PaymentResponse(BaseModel):
-    """What the API returns for a payment."""
+    """What the API returns for a payment (GET, and the base for create)."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -36,4 +36,12 @@ class PaymentResponse(BaseModel):
     currency: str
     customer_account_id: uuid.UUID
     external_ref: str | None
+    stripe_payment_intent_id: str | None
     created_at: datetime
+
+
+class CreatePaymentResponse(PaymentResponse):
+    """POST /payments response: the payment plus the PaymentIntent client_secret
+    a frontend would use to confirm the card."""
+
+    client_secret: str | None = None

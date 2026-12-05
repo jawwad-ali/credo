@@ -1,8 +1,9 @@
-"""Integration tests for the payment capture flow, against a real Postgres.
+"""Integration tests for POST /payments (Phase 2), against a real Postgres.
 
-These prove the Phase 1 acceptance criteria end-to-end: a captured payment posts
-a balanced double-entry transaction, the account balances move by the
-debit-positive convention, and the read endpoints return what was written.
+Creating a payment opens a Stripe PaymentIntent (faked, no network) and returns
+status ``created`` + a client_secret. No money moves yet: the ledger stays empty
+and balances stay zero until Stripe confirms success via webhook (tested in
+test_webhook_flow.py).
 """
 
 import uuid
@@ -11,14 +12,9 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.accounts.constants import (
-    CASH_ACCOUNT_ID,
-    DEMO_CUSTOMER_ACCOUNT_ID,
-    DEMO_MERCHANT_ACCOUNT_ID,
-    FEES_ACCOUNT_ID,
-)
+from app.accounts.constants import CASH_ACCOUNT_ID, DEMO_CUSTOMER_ACCOUNT_ID
 from app.accounts.models import AccountBalance
-from app.ledger.models import LedgerDirection, LedgerEntry
+from app.ledger.models import LedgerEntry
 
 
 def _payment_body(amount_minor: int = 1000, currency: str = "USD") -> dict[str, object]:
@@ -29,53 +25,40 @@ def _payment_body(amount_minor: int = 1000, currency: str = "USD") -> dict[str, 
     }
 
 
-async def test_capture_posts_balanced_double_entry(
-    api_client: AsyncClient, session: AsyncSession
-) -> None:
+async def test_create_payment_opens_intent_in_created_state(api_client: AsyncClient) -> None:
     resp = await api_client.post(
-        "/api/v1/payments", json=_payment_body(1000), headers={"Idempotency-Key": "de-1"}
+        "/api/v1/payments", json=_payment_body(1000), headers={"Idempotency-Key": "pi-1"}
     )
     assert resp.status_code == 201
     data = resp.json()
-    assert data["status"] == "succeeded"
-    payment_id = uuid.UUID(data["id"])
+    assert data["status"] == "created"
+    assert data["stripe_payment_intent_id"]  # a PaymentIntent was opened
+    assert data["client_secret"]  # returned so a client could confirm the card
+
+
+async def test_create_payment_posts_no_ledger_yet(
+    api_client: AsyncClient, session: AsyncSession
+) -> None:
+    resp = await api_client.post(
+        "/api/v1/payments", json=_payment_body(1000), headers={"Idempotency-Key": "pi-2"}
+    )
+    payment_id = uuid.UUID(resp.json()["id"])
 
     entries = (
         (await session.execute(select(LedgerEntry).where(LedgerEntry.payment_id == payment_id)))
         .scalars()
         .all()
     )
-    debits = sum(e.amount_minor for e in entries if e.direction is LedgerDirection.debit)
-    credits = sum(e.amount_minor for e in entries if e.direction is LedgerDirection.credit)
-    assert debits == credits == 1000
-    assert len({e.transaction_id for e in entries}) == 1  # all legs share one transaction
+    assert entries == []  # no ledger entries until the webhook confirms success
+    cash = await session.get(AccountBalance, CASH_ACCOUNT_ID)
+    assert cash is not None
+    assert cash.balance_minor == 0  # money has not moved yet
 
 
-async def test_capture_updates_balances_by_convention(
-    api_client: AsyncClient, session: AsyncSession
-) -> None:
-    await api_client.post(
-        "/api/v1/payments", json=_payment_body(1000), headers={"Idempotency-Key": "bal-1"}
-    )
-
-    async def balance(account_id: uuid.UUID) -> int:
-        row = await session.get(AccountBalance, account_id)
-        assert row is not None
-        return row.balance_minor
-
-    # fee = 1000 * 290 // 10000 = 29; net to merchant = 971
-    assert await balance(CASH_ACCOUNT_ID) == 1000  # debit adds
-    assert await balance(DEMO_MERCHANT_ACCOUNT_ID) == -971  # credit subtracts
-    assert await balance(FEES_ACCOUNT_ID) == -29  # credit subtracts
-
-
-async def test_balance_endpoint_returns_current_balance(api_client: AsyncClient) -> None:
-    await api_client.post(
-        "/api/v1/payments", json=_payment_body(1000), headers={"Idempotency-Key": "bal-2"}
-    )
+async def test_balance_endpoint_returns_zero_before_any_capture(api_client: AsyncClient) -> None:
     resp = await api_client.get(f"/api/v1/accounts/{CASH_ACCOUNT_ID}/balance")
     assert resp.status_code == 200
-    assert resp.json()["balance_minor"] == 1000
+    assert resp.json()["balance_minor"] == 0
 
 
 async def test_get_payment_roundtrip_and_404(api_client: AsyncClient) -> None:
@@ -86,6 +69,7 @@ async def test_get_payment_roundtrip_and_404(api_client: AsyncClient) -> None:
     fetched = await api_client.get(f"/api/v1/payments/{payment_id}")
     assert fetched.status_code == 200
     assert fetched.json()["id"] == payment_id
+    assert fetched.json()["status"] == "created"
 
     missing = await api_client.get(f"/api/v1/payments/{uuid.uuid4()}")
     assert missing.status_code == 404
