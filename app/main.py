@@ -16,6 +16,7 @@ from app.api.v1.router import api_v1_router
 from app.cache.redis import close_redis
 from app.core.config import get_settings
 from app.core.correlation import CorrelationIdMiddleware
+from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.db.session import dispose_engine
 from app.health.router import router as health_router
@@ -41,11 +42,12 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Credo",
         version="0.1.0",
-        description="Production-grade payments API with a double-entry ledger — Phase 0 skeleton.",
+        description="Production-grade payments API with a double-entry ledger.",
         lifespan=lifespan,
     )
 
     app.add_middleware(CorrelationIdMiddleware)
+    register_exception_handlers(app)
 
     app.include_router(health_router)
     app.include_router(api_v1_router, prefix="/api/v1")
