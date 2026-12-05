@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 # Import every model module so Base.metadata is fully populated before Alembic
 # reads it for autogenerate / --sql. (Imported for side effects only.)
 from app.accounts import models as _accounts_models  # noqa: F401
+from app.consumers import models as _consumer_models  # noqa: F401
 from app.core.config import get_settings
 from app.db.base import Base
 from app.idempotency import models as _idempotency_models  # noqa: F401

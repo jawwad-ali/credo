@@ -45,6 +45,26 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Ledger worker: consumes payments.events from Kafka and posts the ledger
+  # (idempotent by event id). Same image as the app, different command.
+  ledger-worker:
+    build:
+      context: .
+      target: runtime
+    command: ["python", "-m", "app.workers.ledger_consumer"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://payments:payments@postgres:5432/payments
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
