@@ -14,11 +14,14 @@ from alembic import context
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+# Import every model module so Base.metadata is fully populated before Alembic
+# reads it for autogenerate / --sql. (Imported for side effects only.)
+from app.accounts import models as _accounts_models  # noqa: F401
 from app.core.config import get_settings
 from app.db.base import Base
-
-# Phase 1+: import model modules here so Base.metadata is fully populated, e.g.
-#   from app.payments import models as _payments_models
+from app.idempotency import models as _idempotency_models  # noqa: F401
+from app.ledger import models as _ledger_models  # noqa: F401
+from app.payments import models as _payments_models  # noqa: F401
 
 config = context.config
 
