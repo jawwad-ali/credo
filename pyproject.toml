@@ -56,6 +56,11 @@ module = ["stripe", "stripe.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
+# aiokafka ships no type information; don't fail strict mode on its imports.
+[[tool.mypy.overrides]]
+module = ["aiokafka", "aiokafka.*"]
+ignore_missing_imports = true
+
 # ----------------------------------------------------------------------------
 # pytest
 # ----------------------------------------------------------------------------

@@ -14,3 +14,5 @@ alembic>=1.13,<2.0
 redis>=5.0,<6.0
 # Stripe SDK (TEST mode only; never commit live keys). Used from Phase 2.
 stripe>=17,<18
+# Async Kafka client (event backbone). Used from Phase 3.
+aiokafka>=0.12,<0.13
