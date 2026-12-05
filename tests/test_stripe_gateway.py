@@ -11,10 +11,9 @@ import json
 import time
 
 import pytest
-import stripe
 
 from app.core.config import Settings
-from app.payments.stripe_gateway import StripeGateway
+from app.payments.stripe_gateway import StripeGateway, WebhookVerificationError
 
 _WEBHOOK_SECRET = "whsec_test_secret"
 
@@ -40,7 +39,7 @@ def test_valid_signature_is_accepted() -> None:
 def test_wrong_secret_is_rejected() -> None:
     payload = json.dumps({"id": "evt_2", "type": "payment_intent.succeeded"}).encode()
     header = _sign(payload, "whsec_a_different_secret")
-    with pytest.raises(stripe.SignatureVerificationError):
+    with pytest.raises(WebhookVerificationError):
         _gateway().construct_event(payload, header)
 
 
@@ -48,5 +47,5 @@ def test_tampered_payload_is_rejected() -> None:
     payload = json.dumps({"id": "evt_3", "type": "payment_intent.succeeded"}).encode()
     header = _sign(payload, _WEBHOOK_SECRET)  # sign the original
     tampered = json.dumps({"id": "evt_3", "type": "payment_intent.payment_failed"}).encode()
-    with pytest.raises(stripe.SignatureVerificationError):
+    with pytest.raises(WebhookVerificationError):
         _gateway().construct_event(tampered, header)  # verify the altered body

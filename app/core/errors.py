@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from app.accounts.exceptions import AccountBalanceNotFoundError
 from app.idempotency.exceptions import IdempotencyConflictError
 from app.ledger.exceptions import LedgerError
+from app.payments.stripe_gateway import WebhookVerificationError
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +40,15 @@ async def _handle_ledger_error(_request: Request, exc: LedgerError) -> JSONRespo
     return _json_error(status.HTTP_500_INTERNAL_SERVER_ERROR, "Internal ledger error")
 
 
+async def _handle_webhook_verification(
+    _request: Request, exc: WebhookVerificationError
+) -> JSONResponse:
+    return _json_error(status.HTTP_400_BAD_REQUEST, "Invalid Stripe webhook signature")
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register domain-exception -> HTTP-response handlers on the app."""
     app.add_exception_handler(IdempotencyConflictError, _handle_idempotency_conflict)  # type: ignore[arg-type]
     app.add_exception_handler(AccountBalanceNotFoundError, _handle_balance_not_found)  # type: ignore[arg-type]
     app.add_exception_handler(LedgerError, _handle_ledger_error)  # type: ignore[arg-type]
+    app.add_exception_handler(WebhookVerificationError, _handle_webhook_verification)  # type: ignore[arg-type]

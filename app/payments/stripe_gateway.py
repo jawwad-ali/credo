@@ -19,6 +19,10 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import Settings, get_settings
 
 
+class WebhookVerificationError(Exception):
+    """A Stripe webhook payload failed signature verification (unsigned or forged)."""
+
+
 @dataclass(frozen=True)
 class PaymentIntentResult:
     """The parts of a Stripe PaymentIntent the app stores/returns."""
@@ -76,12 +80,15 @@ class StripeGateway:
         )
 
     def construct_event(self, payload: bytes, signature_header: str) -> dict[str, Any]:
-        """Verify the Stripe signature and return the event.
+        """Verify the Stripe signature and return the event as a dict.
 
-        Raises ``stripe.SignatureVerificationError`` if the signature is invalid,
-        so an unsigned or forged payload is never trusted.
+        Raises WebhookVerificationError if the signature is missing or invalid,
+        so an unsigned or forged payload is never trusted or processed.
         """
-        event = stripe.Webhook.construct_event(payload, signature_header, self._webhook_secret)
+        try:
+            event = stripe.Webhook.construct_event(payload, signature_header, self._webhook_secret)
+        except stripe.SignatureVerificationError as exc:
+            raise WebhookVerificationError(str(exc)) from exc
         # Stripe's Event object is not a plain mapping in v17; convert explicitly.
         event_data: dict[str, Any] = event.to_dict()
         return event_data
