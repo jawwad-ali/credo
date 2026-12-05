@@ -25,6 +25,26 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Outbox relay: polls the outbox and publishes events to Kafka. Same image as
+  # the app, different command. Scales independently of the API.
+  relay:
+    build:
+      context: .
+      target: runtime
+    command: ["python", "-m", "app.workers.relay"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://payments:payments@postgres:5432/payments
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
