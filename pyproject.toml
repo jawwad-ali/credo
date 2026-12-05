@@ -31,8 +31,8 @@ known-first-party = ["app"]
 known-third-party = ["alembic"]
 
 [tool.ruff.lint.per-file-ignores]
-# Asserts are the point of a test.
-"tests/*" = ["S101"]
+# Asserts are the point of a test; test-only fake secrets are not real secrets.
+"tests/*" = ["S101", "S105", "S106"]
 # Local-dev default values for secret-named fields are not real secrets.
 "app/core/config.py" = ["S105", "S106"]
 
@@ -49,6 +49,12 @@ exclude = ["^alembic/"]
 [[tool.mypy.overrides]]
 module = ["testcontainers.*"]
 ignore_missing_imports = true
+
+# The Stripe SDK's types are dynamic; treat it as untyped rather than fight stubs.
+[[tool.mypy.overrides]]
+module = ["stripe", "stripe.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 # ----------------------------------------------------------------------------
 # pytest
