@@ -1,0 +1,75 @@
+"""The double-entry ledger engine.
+
+`post_transaction` is the ONE way money is recorded. It takes a set of postings,
+checks the double-entry invariant, and writes them as immutable LedgerEntry rows
+that share a single transaction_id.
+
+It flushes but does NOT commit: the caller owns the transaction boundary, so the
+entries, the balance updates (Part 3), and the payment status change all commit
+together as one atomic unit (all-or-nothing).
+"""
+
+import uuid
+from collections.abc import Sequence
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ledger.exceptions import InvalidPostingError, UnbalancedTransactionError
+from app.ledger.models import LedgerDirection, LedgerEntry
+from app.ledger.posting import Posting
+
+# A transaction needs at least one debit and one credit.
+MIN_LEGS = 2
+
+
+def validate_postings(postings: Sequence[Posting]) -> None:
+    """Raise if `postings` are not a valid, balanced double-entry transaction.
+
+    Pure function (no DB), so the invariant can be unit-tested directly.
+    """
+    if len(postings) < MIN_LEGS:
+        raise InvalidPostingError("A transaction needs at least two legs (a debit and a credit).")
+
+    currencies = {p.currency for p in postings}
+    if len(currencies) != 1:
+        raise InvalidPostingError(f"All legs must share one currency, got {sorted(currencies)}.")
+
+    if any(p.amount_minor <= 0 for p in postings):
+        raise InvalidPostingError("Every posting amount must be a positive integer (minor units).")
+
+    debit_minor = sum(p.amount_minor for p in postings if p.direction is LedgerDirection.debit)
+    credit_minor = sum(p.amount_minor for p in postings if p.direction is LedgerDirection.credit)
+    if debit_minor != credit_minor:
+        raise UnbalancedTransactionError(debit_minor, credit_minor)
+
+
+class LedgerService:
+    """Records balanced transactions as immutable ledger entries."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def post_transaction(
+        self,
+        postings: Sequence[Posting],
+        *,
+        payment_id: uuid.UUID | None = None,
+    ) -> uuid.UUID:
+        """Validate and record a balanced transaction; return its transaction_id."""
+        validate_postings(postings)
+
+        transaction_id = uuid.uuid4()
+        entries = [
+            LedgerEntry(
+                transaction_id=transaction_id,
+                account_id=posting.account_id,
+                direction=posting.direction,
+                amount_minor=posting.amount_minor,
+                currency=posting.currency,
+                payment_id=payment_id,
+            )
+            for posting in postings
+        ]
+        self._session.add_all(entries)
+        await self._session.flush()
+        return transaction_id
