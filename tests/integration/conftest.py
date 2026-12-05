@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.pool import NullPool
+from testcontainers.community.kafka import KafkaContainer
 from testcontainers.community.postgres import PostgresContainer
 
 from app.core.config import Settings, get_settings
@@ -82,6 +83,14 @@ def postgres_url() -> Generator[str, None, None]:
             cwd=_PROJECT_ROOT,
         )
         yield url_str
+
+
+@pytest.fixture(scope="session")
+def kafka_bootstrap() -> Generator[str, None, None]:
+    """Start one Kafka broker for the session — only instantiated when a test asks
+    for it, so the non-Kafka integration tests don't pay the startup cost."""
+    with KafkaContainer() as kafka:
+        yield kafka.get_bootstrap_server()
 
 
 @pytest.fixture
