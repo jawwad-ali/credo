@@ -22,6 +22,7 @@ from app.db.base import Base
 from app.idempotency import models as _idempotency_models  # noqa: F401
 from app.ledger import models as _ledger_models  # noqa: F401
 from app.payments import models as _payments_models  # noqa: F401
+from app.webhooks import models as _webhook_models  # noqa: F401
 
 config = context.config
 
