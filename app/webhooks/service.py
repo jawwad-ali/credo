@@ -1,12 +1,14 @@
-"""Webhook processing: turn a verified Stripe event into state + ledger changes.
+"""Webhook processing: turn a verified Stripe event into a state change + an event.
 
 Runs inside the caller's DB transaction, so the dedupe record, the payment
-status change, and the ledger entries all commit together (atomic). Dedupe is by
+status change, and the outbox event all commit together (atomic). Dedupe is by
 Stripe event id (the ``webhook_events`` primary key): a repeat delivery is
-recognised and skipped, so the ledger is never posted twice for one event.
+recognised and skipped, so an event is written to the outbox at most once.
 
-This is where the money actually moves — only when Stripe confirms success,
-never from the API response.
+From Phase 3 the webhook no longer posts the ledger itself. On success it records
+the new status and writes a PaymentSucceeded row to the outbox; the relay then
+publishes it and an idempotent ledger-worker posts the ledger from that event.
+This keeps the money-moving work off the request path and reliable across crashes.
 """
 
 from datetime import UTC, datetime
@@ -15,11 +17,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.accounts.constants import DEMO_MERCHANT_ACCOUNT_ID
-from app.accounts.service import BalanceService
-from app.ledger.service import LedgerService
+from app.events.schemas import PaymentEventType
+from app.outbox.service import OutboxService
 from app.payments.models import Payment, PaymentStatus
-from app.payments.postings import build_capture_postings
 from app.webhooks.models import WebhookEvent
 
 _SUCCEEDED = "payment_intent.succeeded"
@@ -27,12 +27,11 @@ _FAILED = "payment_intent.payment_failed"
 
 
 class WebhookService:
-    """Applies a verified Stripe event to payment state and the ledger."""
+    """Applies a verified Stripe event to payment state and emits a domain event."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-        self._ledger = LedgerService(session)
-        self._balances = BalanceService(session)
+        self._outbox = OutboxService(session)
 
     async def process(self, event: dict[str, Any]) -> str:
         """Record the event (dedupe) and apply its effect; return a short status."""
@@ -62,18 +61,17 @@ class WebhookService:
     async def _mark_succeeded(self, event: dict[str, Any]) -> None:
         payment = await self._find_payment(event)
         if payment is None or payment.status == PaymentStatus.succeeded:
-            return  # unknown PaymentIntent, or already captured -> nothing to do
-        postings = build_capture_postings(
-            payment.amount_minor, payment.currency, DEMO_MERCHANT_ACCOUNT_ID
-        )
-        await self._ledger.post_transaction(postings, payment_id=payment.id)
-        await self._balances.apply_postings(postings)
+            return  # unknown PaymentIntent, or already handled -> nothing to do
         payment.status = PaymentStatus.succeeded
+        # Emit the event in THIS transaction; the ledger is posted later by the
+        # consumer that reads it. Status change + event commit together.
+        await self._outbox.record_payment_event(payment, PaymentEventType.succeeded)
         await self._session.flush()
 
     async def _mark_failed(self, event: dict[str, Any]) -> None:
         payment = await self._find_payment(event)
-        if payment is None:
+        if payment is None or payment.status == PaymentStatus.failed:
             return
         payment.status = PaymentStatus.failed
+        await self._outbox.record_payment_event(payment, PaymentEventType.failed)
         await self._session.flush()

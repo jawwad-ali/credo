@@ -96,7 +96,10 @@ async def _reset_mutable_tables(db_engine: AsyncEngine) -> AsyncGenerator[None, 
     """Before each test: clear per-test data but keep the seeded accounts."""
     async with db_engine.begin() as conn:
         await conn.execute(
-            text("TRUNCATE ledger_entries, payments, idempotency_keys RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE ledger_entries, payments, idempotency_keys, outbox, webhook_events "
+                "RESTART IDENTITY CASCADE"
+            )
         )
         await conn.execute(text("UPDATE account_balances SET balance_minor = 0"))
     yield

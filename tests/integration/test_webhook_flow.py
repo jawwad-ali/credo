@@ -1,9 +1,10 @@
-"""Integration tests for POST /webhooks/stripe (Phase 2), against a real Postgres.
+"""Integration tests for POST /webhooks/stripe (Phase 3), against a real Postgres.
 
-Prove the Phase 2 acceptance: a test payment flows created -> succeeded via a
-webhook (which posts the ledger), a duplicate delivery is ignored (no double
-post), and a bad signature is rejected. Payloads are signed locally exactly as
-Stripe signs them, so signature verification is exercised for real.
+From Phase 3 the webhook no longer posts the ledger inline. On success it flips
+the payment to ``succeeded`` and writes ONE PaymentSucceeded row to the outbox
+(unpublished, no ledger yet — the relay + consumer handle that later). A duplicate
+delivery is still ignored, and a bad signature is still rejected. Payloads are
+signed locally exactly as Stripe signs them, so signature verification is real.
 """
 
 import hashlib
@@ -17,14 +18,9 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.accounts.constants import (
-    CASH_ACCOUNT_ID,
-    DEMO_CUSTOMER_ACCOUNT_ID,
-    DEMO_MERCHANT_ACCOUNT_ID,
-    FEES_ACCOUNT_ID,
-)
-from app.accounts.models import AccountBalance
-from app.ledger.models import LedgerDirection, LedgerEntry
+from app.accounts.constants import DEMO_CUSTOMER_ACCOUNT_ID
+from app.ledger.models import LedgerEntry
+from app.outbox.models import OutboxEvent
 
 # Must match the webhook secret the test gateway is built with (see conftest).
 _WEBHOOK_SECRET = "whsec_test_secret"
@@ -63,7 +59,7 @@ async def _create_payment(api_client: AsyncClient, key: str) -> tuple[uuid.UUID,
     return uuid.UUID(data["id"]), data["stripe_payment_intent_id"]
 
 
-async def test_succeeded_webhook_captures_and_posts_ledger(
+async def test_succeeded_webhook_records_outbox_event(
     api_client: AsyncClient, session: AsyncSession
 ) -> None:
     payment_id, intent_id = await _create_payment(api_client, "wh-1")
@@ -75,23 +71,23 @@ async def test_succeeded_webhook_captures_and_posts_ledger(
     fetched = await api_client.get(f"/api/v1/payments/{payment_id}")
     assert fetched.json()["status"] == "succeeded"
 
-    entries = (
+    # Exactly one event written to the outbox, not yet published.
+    outbox = (
+        (await session.execute(select(OutboxEvent).where(OutboxEvent.aggregate_id == payment_id)))
+        .scalars()
+        .all()
+    )
+    assert len(outbox) == 1
+    assert outbox[0].event_type == "PaymentSucceeded"
+    assert outbox[0].published_at is None
+
+    # The ledger is NOT posted here anymore — that is the consumer's job (Part 5).
+    ledger = (
         (await session.execute(select(LedgerEntry).where(LedgerEntry.payment_id == payment_id)))
         .scalars()
         .all()
     )
-    debits = sum(e.amount_minor for e in entries if e.direction is LedgerDirection.debit)
-    credits = sum(e.amount_minor for e in entries if e.direction is LedgerDirection.credit)
-    assert debits == credits == 1000
-
-    async def balance(account_id: uuid.UUID) -> int:
-        row = await session.get(AccountBalance, account_id)
-        assert row is not None
-        return row.balance_minor
-
-    assert await balance(CASH_ACCOUNT_ID) == 1000
-    assert await balance(DEMO_MERCHANT_ACCOUNT_ID) == -971
-    assert await balance(FEES_ACCOUNT_ID) == -29
+    assert ledger == []
 
 
 async def test_duplicate_webhook_is_ignored(api_client: AsyncClient, session: AsyncSession) -> None:
@@ -104,15 +100,12 @@ async def test_duplicate_webhook_is_ignored(api_client: AsyncClient, session: As
     assert first.json()["result"] == "processed"
     assert second.json()["result"] == "duplicate"
 
-    entries = (
-        (await session.execute(select(LedgerEntry).where(LedgerEntry.payment_id == payment_id)))
+    outbox = (
+        (await session.execute(select(OutboxEvent).where(OutboxEvent.aggregate_id == payment_id)))
         .scalars()
         .all()
     )
-    assert len({e.transaction_id for e in entries}) == 1  # one capture, not doubled
-    cash = await session.get(AccountBalance, CASH_ACCOUNT_ID)
-    assert cash is not None
-    assert cash.balance_minor == 1000  # not 2000
+    assert len(outbox) == 1  # one event emitted, not doubled
 
 
 async def test_bad_signature_is_rejected(api_client: AsyncClient) -> None:
