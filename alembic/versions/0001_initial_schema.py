@@ -156,11 +156,23 @@ def upgrade() -> None:
 def _seed_accounts() -> None:
     """Insert the system accounts (cash, fees, suspense) and two demo accounts,
     each with a zero-balance row."""
+    # Type the enum column explicitly (create_type=False: already created above)
+    # so asyncpg binds the value as the native enum, not VARCHAR — Postgres will
+    # not implicitly cast varchar -> account_type for a parameterized INSERT.
+    account_type = postgresql.ENUM(
+        "customer",
+        "merchant",
+        "fees",
+        "cash",
+        "suspense",
+        name="account_type",
+        create_type=False,
+    )
     accounts = sa.table(
         "accounts",
         sa.column("id", sa.Uuid()),
         sa.column("name", sa.String()),
-        sa.column("type", sa.String()),
+        sa.column("type", account_type),
         sa.column("currency", sa.String()),
     )
     account_rows = [

@@ -45,6 +45,11 @@ strict = true
 plugins = ["pydantic.mypy"]
 exclude = ["^alembic/"]
 
+# Testcontainers ships no type information; don't fail strict mode on its imports.
+[[tool.mypy.overrides]]
+module = ["testcontainers.*"]
+ignore_missing_imports = true
+
 # ----------------------------------------------------------------------------
 # pytest
 # ----------------------------------------------------------------------------

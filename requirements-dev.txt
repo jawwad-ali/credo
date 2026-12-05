@@ -8,3 +8,6 @@ httpx>=0.27,<1.0
 # Linters/type-checkers pinned tight so CI matches what was validated locally.
 ruff>=0.17,<0.18
 mypy>=1.11,<1.12
+# Integration tests: throwaway Postgres container (readiness probe uses psql
+# inside the container, so no host-side psycopg driver is needed).
+testcontainers[postgres]>=4.15,<5.0

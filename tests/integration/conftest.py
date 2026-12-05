@@ -1,0 +1,102 @@
+"""Fixtures for integration tests that need a real Postgres.
+
+A single throwaway Postgres container is started once per test session via
+Testcontainers; the real Alembic migration creates the schema and seeds the
+accounts. Each test then gets a clean slate (mutable tables truncated, balances
+reset) and an httpx client whose `get_db` / `get_settings` dependencies point at
+the container instead of the app's configured database.
+
+Only tests under tests/integration/ load this conftest, so the plain Phase 0
+tests keep running without Docker.
+"""
+
+import os
+import subprocess
+import sys
+from collections.abc import AsyncGenerator, Generator
+from pathlib import Path
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import NullPool
+from testcontainers.community.postgres import PostgresContainer
+
+from app.core.config import Settings, get_settings
+from app.core.security import hash_api_key
+from app.db.session import get_db
+from app.main import create_app
+
+_API_KEY = "test-key"
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(scope="session")
+def postgres_url() -> Generator[str, None, None]:
+    """Start one Postgres container for the session and migrate it once."""
+    with PostgresContainer("postgres:16-alpine") as postgres:
+        # The container's default URL uses a sync driver; force asyncpg for the app.
+        async_url = make_url(postgres.get_connection_url()).set(drivername="postgresql+asyncpg")
+        url_str = async_url.render_as_string(hide_password=False)
+
+        # Build the schema + seed accounts by running the real migration.
+        env = {**os.environ, "DATABASE_URL": url_str}
+        subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            check=True,
+            env=env,
+            cwd=_PROJECT_ROOT,
+        )
+        yield url_str
+
+
+@pytest.fixture
+async def db_engine(postgres_url: str) -> AsyncGenerator[AsyncEngine, None]:
+    engine = create_async_engine(postgres_url, poolclass=NullPool)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+async def _reset_mutable_tables(db_engine: AsyncEngine) -> AsyncGenerator[None, None]:
+    """Before each test: clear per-test data but keep the seeded accounts."""
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            text("TRUNCATE ledger_entries, payments, idempotency_keys RESTART IDENTITY CASCADE")
+        )
+        await conn.execute(text("UPDATE account_balances SET balance_minor = 0"))
+    yield
+
+
+@pytest.fixture
+async def session(db_engine: AsyncEngine) -> AsyncGenerator[AsyncSession, None]:
+    factory = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with factory() as test_session:
+        yield test_session
+
+
+@pytest.fixture
+async def api_client(db_engine: AsyncEngine) -> AsyncGenerator[AsyncClient, None]:
+    app = create_app()
+    factory = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with factory() as request_session:
+            yield request_session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_settings] = lambda: Settings(api_key_hash=hash_api_key(_API_KEY))
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport,
+        base_url="http://test",
+        headers={"Authorization": f"Bearer {_API_KEY}"},
+    ) as client:
+        yield client
