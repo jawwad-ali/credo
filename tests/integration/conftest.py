@@ -107,7 +107,7 @@ async def _reset_mutable_tables(db_engine: AsyncEngine) -> AsyncGenerator[None, 
         await conn.execute(
             text(
                 "TRUNCATE ledger_entries, payments, idempotency_keys, outbox, "
-                "webhook_events, processed_events RESTART IDENTITY CASCADE"
+                "webhook_events, processed_events, notifications RESTART IDENTITY CASCADE"
             )
         )
         await conn.execute(text("UPDATE account_balances SET balance_minor = 0"))
