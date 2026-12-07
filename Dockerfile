@@ -39,6 +39,7 @@ WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
 COPY app ./app
+COPY notification_service ./notification_service
 COPY alembic ./alembic
 COPY alembic.ini ./
 

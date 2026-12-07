@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["app", "tests"]
+src = ["app", "notification_service", "tests"]
 
 [tool.ruff.lint]
 select = [
@@ -27,7 +27,7 @@ select = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["app", "notification_service"]
 known-third-party = ["alembic"]
 
 [tool.ruff.lint.per-file-ignores]

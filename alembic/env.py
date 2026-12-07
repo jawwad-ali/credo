@@ -25,6 +25,7 @@ from app.ledger import models as _ledger_models  # noqa: F401
 from app.outbox import models as _outbox_models  # noqa: F401
 from app.payments import models as _payments_models  # noqa: F401
 from app.webhooks import models as _webhook_models  # noqa: F401
+from notification_service import models as _notification_models  # noqa: F401
 
 config = context.config
 
