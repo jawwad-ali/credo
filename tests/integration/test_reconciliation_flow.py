@@ -109,6 +109,14 @@ async def test_midnight_split_is_not_a_break(session: AsyncSession) -> None:
     assert await ReconciliationService(session, stripe).run(_DAY) == []
 
 
+async def test_payment_saved_after_midnight_is_still_found(session: AsyncSession) -> None:
+    """Stripe's intent falls in the day but our row does not."""
+    await _captured_payment(session, "pi_early", at=_NEXT_MIDNIGHT + timedelta(seconds=1))
+    stripe = _FakeStripe(_intent("pi_early", at=_NEXT_MIDNIGHT - timedelta(seconds=1)))
+
+    assert await ReconciliationService(session, stripe).run(_DAY) == []
+
+
 async def test_stripe_failure_keeps_the_previous_result(session: AsyncSession) -> None:
     await ReconciliationService(session, _FakeStripe(_intent("pi_unknown"))).run(_DAY)
 

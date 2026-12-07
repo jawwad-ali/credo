@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.filters import equals_any
 from app.ledger.exceptions import InvalidPostingError, UnbalancedTransactionError
 from app.ledger.models import LedgerDirection, LedgerEntry
 from app.ledger.posting import Posting
@@ -80,7 +81,7 @@ class LedgerService:
         stmt = (
             select(LedgerEntry.payment_id, func.sum(LedgerEntry.amount_minor))
             .where(
-                LedgerEntry.payment_id.in_(payment_ids),
+                equals_any(LedgerEntry.payment_id, payment_ids),
                 LedgerEntry.direction == LedgerDirection.debit,
             )
             .group_by(LedgerEntry.payment_id)

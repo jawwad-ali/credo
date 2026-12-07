@@ -15,12 +15,13 @@ import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # Not used by name: payments and ledger_entries have foreign keys to accounts, so
 # a standalone job process must load the Account model.
 from app.accounts import models as _accounts_models  # noqa: F401
+from app.db.filters import equals_any
 from app.ledger.service import LedgerService
 from app.payments.models import Payment
 from app.payments.stripe_gateway import PaymentIntentSummary
@@ -80,13 +81,16 @@ class ReconciliationService:
     async def _our_records(
         self, start: datetime, end: datetime, intent_ids: set[str]
     ) -> list[LedgerRecord]:
-        stmt = select(Payment).where(
-            or_(
-                (Payment.created_at >= start) & (Payment.created_at < end),
-                Payment.stripe_payment_intent_id.in_(intent_ids),
-            )
-        )
-        payments = (await self._session.execute(stmt)).scalars().all()
+        """The day's payments, plus any other payment matching one of ``intent_ids``."""
+        # Two queries, not one OR: Postgres answered the OR by reading the whole
+        # table, while each half on its own uses an index (perf/index-report.md).
+        in_day = select(Payment).where(Payment.created_at >= start, Payment.created_at < end)
+        payments = list((await self._session.execute(in_day)).scalars().all())
+
+        unmatched = intent_ids - {p.stripe_payment_intent_id for p in payments}
+        elsewhere = select(Payment).where(equals_any(Payment.stripe_payment_intent_id, unmatched))
+        payments += (await self._session.execute(elsewhere)).scalars().all()
+
         totals = await self._ledger.debit_totals([p.id for p in payments])
         return [
             LedgerRecord(
