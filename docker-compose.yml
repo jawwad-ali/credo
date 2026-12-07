@@ -1,69 +1,76 @@
-# Local development stack. Kafka is added in Phase 3; Phase 0 is app + Postgres + Redis.
+# Local development stack: API, three background processes, Postgres, Redis, Kafka.
 name: credo
+
+# Shared by every service that runs our image.
+x-credo-image: &credo-image
+  build:
+    context: .
+    target: runtime
+  env_file:
+    - path: .env
+      required: false
+
+# Inside the Compose network, reach services by their service name.
+x-credo-env: &credo-env
+  DATABASE_URL: postgresql+asyncpg://payments:payments@postgres:5432/payments
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+# Background processes: wait for the schema and Kafka. The image's healthcheck
+# probes the API on :8000, which they don't serve, so it is switched off.
+x-worker: &worker
+  <<: *credo-image
+  environment: *credo-env
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    kafka:
+      condition: service_healthy
+  healthcheck:
+    disable: true
+  restart: unless-stopped
 
 services:
   app:
-    build:
-      context: .
-      target: runtime
+    <<: *credo-image
     ports:
       - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
     environment:
-      # Inside the Compose network, reach services by their service name.
-      DATABASE_URL: postgresql+asyncpg://payments:payments@postgres:5432/payments
+      <<: *credo-env
       REDIS_URL: redis://redis:6379/0
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       kafka:
         condition: service_healthy
     restart: unless-stopped
 
-  # Outbox relay: polls the outbox and publishes events to Kafka. Same image as
-  # the app, different command. Scales independently of the API.
-  relay:
-    build:
-      context: .
-      target: runtime
-    command: ["python", "-m", "app.workers.relay"]
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      DATABASE_URL: postgresql+asyncpg://payments:payments@postgres:5432/payments
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  # One-shot: brings the schema up to date, then exits.
+  migrate:
+    <<: *credo-image
+    command: ["alembic", "upgrade", "head"]
+    environment: *credo-env
     depends_on:
       postgres:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
-    restart: unless-stopped
+    healthcheck:
+      disable: true
 
-  # Ledger worker: consumes payments.events from Kafka and posts the ledger
-  # (idempotent by event id). Same image as the app, different command.
+  # Outbox relay: polls the outbox and publishes events to Kafka.
+  relay:
+    <<: *worker
+    command: ["python", "-m", "app.workers.relay"]
+
+  # Ledger worker: consumes payments.events and posts the ledger.
   ledger-worker:
-    build:
-      context: .
-      target: runtime
+    <<: *worker
     command: ["python", "-m", "app.workers.ledger_consumer"]
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      DATABASE_URL: postgresql+asyncpg://payments:payments@postgres:5432/payments
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    restart: unless-stopped
+
+  # The split-out microservice: its own container and consumer group.
+  notification-service:
+    <<: *worker
+    command: ["python", "-m", "notification_service.worker"]
 
   postgres:
     image: postgres:16-alpine
@@ -113,7 +120,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      # The broker listens on the "kafka" hostname, not on localhost:9092.
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10

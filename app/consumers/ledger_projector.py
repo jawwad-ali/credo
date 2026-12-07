@@ -17,6 +17,10 @@ from app.accounts.service import BalanceService
 from app.consumers.models import ProcessedEvent
 from app.events.schemas import PaymentEvent, PaymentEventType
 from app.ledger.service import LedgerService
+
+# Not used by name: ledger_entries has a foreign key to payments, so the Payment
+# model must be loaded or the worker process fails on its first ledger write.
+from app.payments import models as _payments_models  # noqa: F401
 from app.payments.postings import build_capture_postings
 
 LEDGER_CONSUMER_GROUP = "ledger-worker"

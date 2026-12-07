@@ -64,5 +64,9 @@ class ReceiptService:
         if inserted_id is None:
             return "duplicate"
 
-        logger.info("receipt sent payment_id=%s event_id=%s", event.payment_id, event.event_id)
+        # Ids only (no recipient): logs must not carry personal data.
+        logger.info(
+            "receipt sent",
+            extra={"payment_id": str(event.payment_id), "event_id": str(event.event_id)},
+        )
         return "sent"
