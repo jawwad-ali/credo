@@ -12,6 +12,7 @@ together as one atomic unit (all-or-nothing).
 import uuid
 from collections.abc import Sequence
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ledger.exceptions import InvalidPostingError, UnbalancedTransactionError
@@ -73,3 +74,20 @@ class LedgerService:
         self._session.add_all(entries)
         await self._session.flush()
         return transaction_id
+
+    async def debit_totals(self, payment_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
+        """Total debited per payment. A payment with no entries is absent."""
+        stmt = (
+            select(LedgerEntry.payment_id, func.sum(LedgerEntry.amount_minor))
+            .where(
+                LedgerEntry.payment_id.in_(payment_ids),
+                LedgerEntry.direction == LedgerDirection.debit,
+            )
+            .group_by(LedgerEntry.payment_id)
+        )
+        # SUM over BIGINT comes back as Decimal; money stays an int.
+        return {
+            payment_id: int(total)
+            for payment_id, total in (await self._session.execute(stmt)).all()
+            if payment_id is not None
+        }

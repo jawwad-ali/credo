@@ -10,6 +10,7 @@ are only trusted after their signature is verified here.
 """
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated, Any, Protocol
 
 import stripe
@@ -30,6 +31,18 @@ class PaymentIntentResult:
     id: str
     client_secret: str | None
     status: str
+
+
+@dataclass(frozen=True)
+class PaymentIntentSummary:
+    """One PaymentIntent as Stripe reports it, for reconciliation."""
+
+    id: str
+    status: str
+    amount_minor: int  # what was actually received, once succeeded
+    currency: str  # upper-case, like ours (Stripe returns lower-case)
+    created: datetime
+    metadata: dict[str, str]
 
 
 class PaymentGateway(Protocol):
@@ -78,6 +91,38 @@ class StripeGateway:
             client_secret=intent.client_secret,
             status=intent.status,
         )
+
+    async def list_payment_intents(
+        self, *, created_from: datetime, created_to: datetime
+    ) -> list[PaymentIntentSummary]:
+        """Every PaymentIntent created in [created_from, created_to)."""
+
+        def fetch_all() -> list[dict[str, Any]]:
+            page = stripe.PaymentIntent.list(
+                created={
+                    "gte": int(created_from.timestamp()),
+                    "lt": int(created_to.timestamp()),
+                },
+                limit=100,
+                api_key=self._secret_key,
+            )
+            # auto_paging_iter follows every page; a single page would silently
+            # leave payments unchecked on a busy day.
+            return [intent.to_dict() for intent in page.auto_paging_iter()]
+
+        return [
+            PaymentIntentSummary(
+                id=data["id"],
+                status=data["status"],
+                amount_minor=data["amount_received"]
+                if data["status"] == "succeeded"
+                else data["amount"],
+                currency=data["currency"].upper(),
+                created=datetime.fromtimestamp(data["created"], tz=UTC),
+                metadata=dict(data["metadata"]),
+            )
+            for data in await run_in_threadpool(fetch_all)
+        ]
 
     def construct_event(self, payload: bytes, signature_header: str) -> dict[str, Any]:
         """Verify the Stripe signature and return the event as a dict.

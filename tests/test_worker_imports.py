@@ -27,7 +27,12 @@ for table in Base.metadata.tables.values():
 
 @pytest.mark.parametrize(
     "module",
-    ["app.workers.relay", "app.workers.ledger_consumer", "notification_service.worker"],
+    [
+        "app.workers.relay",
+        "app.workers.ledger_consumer",
+        "notification_service.worker",
+        "app.reconciliation.service",
+    ],
 )
 def test_worker_process_can_resolve_its_foreign_keys(module: str) -> None:
     result = subprocess.run(  # noqa: S603 - fixed arguments defined in this file
