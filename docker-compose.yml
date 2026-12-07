@@ -72,6 +72,19 @@ services:
     <<: *worker
     command: ["python", "-m", "notification_service.worker"]
 
+  # Daily job, not a server: it runs once and exits. The profile keeps `up` from
+  # starting it; cron (or a person) runs it with `docker compose run`.
+  reconciliation:
+    <<: *credo-image
+    profiles: ["jobs"]
+    command: ["python", "-m", "app.reconciliation.job"]
+    environment: *credo-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+
   postgres:
     image: postgres:16-alpine
     environment:

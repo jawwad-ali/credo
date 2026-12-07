@@ -31,7 +31,7 @@ for table in Base.metadata.tables.values():
         "app.workers.relay",
         "app.workers.ledger_consumer",
         "notification_service.worker",
-        "app.reconciliation.service",
+        "app.reconciliation.job",
     ],
 )
 def test_worker_process_can_resolve_its_foreign_keys(module: str) -> None:

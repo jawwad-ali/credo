@@ -13,7 +13,7 @@
 
 > ***Credo*** is Latin for *"I trust"* — the root of the word **credit**. Every payment is an act of trust; a double-entry ledger is how you keep it honest.
 
-> ⚠️ **Learning + portfolio project. No real money — Stripe TEST mode only.** Built phase by phase. Full spec: [`payment-platform-plan.md`](./payment-platform-plan.md). **Current status: Phase 0 (skeleton).**
+> ⚠️ **Learning + portfolio project. No real money — Stripe TEST mode only.** Built phase by phase. Full spec: [`payment-platform-plan.md`](./payment-platform-plan.md). **Current status: Phase 5 (reconciliation) runs locally.**
 
 ## About
 
@@ -76,12 +76,31 @@ cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
+### Daily reconciliation
+
+Compares one UTC day of the ledger with Stripe and stores any differences in
+`reconciliation_breaks`. Needs a Stripe **test** key (`STRIPE_SECRET_KEY`) in `.env`.
+
+```bash
+docker compose run --rm reconciliation        # yesterday
+docker compose run --rm reconciliation python -m app.reconciliation.job --date 2026-12-05
+```
+
+To schedule it locally, add a cron entry (02:00 on a machine set to UTC):
+
+```cron
+0 2 * * * docker compose -f /path/to/credo/docker-compose.yml run --rm -T reconciliation
+```
+
+Exit code `0` means the check ran (breaks are logged and stored); non-zero means it
+could not run.
+
 ## Checks (what CI runs)
 
 ```bash
 ruff check .          # lint
 ruff format --check . # formatting
-mypy app tests        # strict type checking
+mypy app notification_service tests  # strict type checking
 pytest                # tests
 ```
 
@@ -90,15 +109,18 @@ pytest                # tests
 | Phase | Scope | Status |
 |------:|-------|:------:|
 | 0 | Skeleton: app, logging, health, Docker, CI | ✅ |
-| 1 | Core payments + double-entry ledger + idempotency | ⬜ |
-| 2 | Stripe test mode + webhooks | ⬜ |
-| 3 | Kafka + outbox + idempotent ledger consumer | ⬜ |
-| 4 | Notification microservice | ⬜ |
-| 5 | Reconciliation (local → Lambda + EventBridge) | ⬜ |
+| 1 | Core payments + double-entry ledger + idempotency | ✅ |
+| 2 | Stripe test mode + webhooks | ✅ |
+| 3 | Kafka + outbox + idempotent ledger consumer | ✅ |
+| 4 | Notification microservice | ✅ |
+| 5 | Reconciliation (local → Lambda + EventBridge) | ✅ local · AWS in Phase 7 |
 | 6 | Scale & prove (indexes, partitioning, k6) | ⬜ |
 | 7 | Deploy to AWS free tier | ⬜ |
 | 8 | Next.js dashboard | ⬜ |
 | 9 | Case-study page | ⬜ |
+
+Not built yet: capture and refund endpoints, and the `GET /payments` list. Stripe
+calls are faked in the tests and have not been run against Stripe's API.
 
 ## License
 
