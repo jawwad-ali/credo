@@ -9,6 +9,7 @@ See `.env.example` for the full list of variables.
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +36,10 @@ class Settings(BaseSettings):
 
     # --- Redis (idempotency fast-path + rate limiting, used from Phase 1) ---
     redis_url: str = "redis://localhost:6379/0"
+
+    # --- Rate limit: requests allowed per API key in each window ---
+    rate_limit_requests: int = Field(default=600, gt=0)
+    rate_limit_window_seconds: int = Field(default=60, gt=0)
 
     # --- Kafka (event backbone, used from Phase 3) ---
     kafka_bootstrap_servers: str = "localhost:9092"

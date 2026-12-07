@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from redis.asyncio import Redis
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -28,7 +29,9 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 from testcontainers.community.kafka import KafkaContainer
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.community.redis import RedisContainer
 
+from app.cache.redis import build_redis, get_redis
 from app.core.config import Settings, get_settings
 from app.core.security import hash_api_key
 from app.db.session import get_db
@@ -93,6 +96,22 @@ def kafka_bootstrap() -> Generator[str, None, None]:
         yield kafka.get_bootstrap_server()
 
 
+@pytest.fixture(scope="session")
+def redis_url() -> Generator[str, None, None]:
+    """Start one throwaway Redis, so tests never touch a Redis on this machine."""
+    with RedisContainer("redis:7-alpine") as redis:
+        yield f"redis://{redis.get_container_host_ip()}:{redis.get_exposed_port(6379)}/0"
+
+
+@pytest.fixture
+async def redis_client(redis_url: str) -> AsyncGenerator[Redis, None]:
+    """An empty Redis for each test."""
+    client = build_redis(redis_url)
+    await client.flushdb()
+    yield client
+    await client.aclose()
+
+
 @pytest.fixture
 async def db_engine(postgres_url: str) -> AsyncGenerator[AsyncEngine, None]:
     engine = create_async_engine(postgres_url, poolclass=NullPool)
@@ -123,7 +142,9 @@ async def session(db_engine: AsyncEngine) -> AsyncGenerator[AsyncSession, None]:
 
 
 @pytest.fixture
-async def api_client(db_engine: AsyncEngine) -> AsyncGenerator[AsyncClient, None]:
+async def api_client(
+    db_engine: AsyncEngine, redis_client: Redis
+) -> AsyncGenerator[AsyncClient, None]:
     app = create_app()
     factory = async_sessionmaker(db_engine, expire_on_commit=False)
 
@@ -134,6 +155,7 @@ async def api_client(db_engine: AsyncEngine) -> AsyncGenerator[AsyncClient, None
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[get_settings] = lambda: Settings(api_key_hash=hash_api_key(_API_KEY))
     app.dependency_overrides[get_payment_gateway] = _fake_gateway
+    app.dependency_overrides[get_redis] = lambda: redis_client
 
     transport = ASGITransport(app=app)
     async with AsyncClient(

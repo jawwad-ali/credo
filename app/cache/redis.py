@@ -11,9 +11,23 @@ from app.core.config import get_settings
 
 _settings = get_settings()
 
-# decode_responses=True returns str instead of bytes, which is what we want for
-# JSON/idempotency values.
-_redis: Redis = Redis.from_url(_settings.redis_url, decode_responses=True)
+_TIMEOUT_SECONDS = 0.5
+
+
+def build_redis(url: str) -> Redis:
+    """A client that gives up quickly: a hung Redis must not hang API requests."""
+    # decode_responses=True returns str instead of bytes, which is what we want
+    # for JSON/idempotency values.
+    client: Redis = Redis.from_url(
+        url,
+        decode_responses=True,
+        socket_connect_timeout=_TIMEOUT_SECONDS,
+        socket_timeout=_TIMEOUT_SECONDS,
+    )
+    return client
+
+
+_redis: Redis = build_redis(_settings.redis_url)
 
 
 def get_redis() -> Redis:

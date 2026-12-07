@@ -1,6 +1,6 @@
 """Accounts API: read an account's balance.
 
-All routes require a valid API key (Bearer auth) via the router dependency.
+All routes require a valid API key (Bearer auth) and are rate limited per key.
 A missing account surfaces as AccountBalanceNotFoundError -> 404 through the
 registered exception handler.
 """
@@ -13,13 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounts.schemas import BalanceResponse
 from app.accounts.service import BalanceService
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import require_api_key
 from app.db.session import get_db
 
 router = APIRouter(
     prefix="/accounts",
     tags=["accounts"],
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit)],
 )
 
 

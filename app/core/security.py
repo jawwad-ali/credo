@@ -31,8 +31,11 @@ def hash_api_key(raw_key: str) -> str:
 async def require_api_key(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> None:
-    """Allow the request only if it carries a valid Bearer API key."""
+) -> str:
+    """Allow the request only if it carries a valid Bearer API key.
+
+    Returns the key's hash, which identifies the caller (used for rate limiting).
+    """
     expected_hash = settings.api_key_hash
     if not expected_hash:
         # Misconfiguration: refuse rather than silently allow everyone through.
@@ -49,3 +52,4 @@ async def require_api_key(
             detail="Invalid or missing API key",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return provided_hash

@@ -1,6 +1,8 @@
 """Payments API: create a payment (opens a Stripe PaymentIntent) and read one back.
 
-All routes require a valid API key (Bearer auth) via the router dependency.
+All routes require a valid API key (Bearer auth) and are rate limited per key, via
+the router dependencies. A 429 is raised before the handler runs, so nothing is
+stored and the client can retry with the same ``Idempotency-Key``.
 
 POST is idempotent: the client must send an ``Idempotency-Key`` header. The first
 call creates the payment + PaymentIntent and stores the response under that key; a
@@ -21,6 +23,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import require_api_key
 from app.db.session import get_db
 from app.idempotency.service import IdempotencyService, build_fingerprint
@@ -32,7 +35,7 @@ from app.payments.stripe_gateway import PaymentGateway, get_payment_gateway
 router = APIRouter(
     prefix="/payments",
     tags=["payments"],
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit)],
 )
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
