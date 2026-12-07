@@ -40,10 +40,18 @@ class IntentLister(Protocol):
 
 
 class ReconciliationService:
-    def __init__(self, session: AsyncSession, provider: IntentLister) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        provider: IntentLister,
+        *,
+        read_session: AsyncSession | None = None,
+    ) -> None:
+        """``read_session`` (a replica) serves the reads; results go to ``session``."""
         self._session = session
         self._provider = provider
-        self._ledger = LedgerService(session)
+        self._reads = read_session or session
+        self._ledger = LedgerService(self._reads)
 
     async def run(self, run_date: date) -> list[ReconciliationBreak]:
         """Check one day and return the breaks now stored for it."""
@@ -85,11 +93,11 @@ class ReconciliationService:
         # Two queries, not one OR: Postgres answered the OR by reading the whole
         # table, while each half on its own uses an index (perf/index-report.md).
         in_day = select(Payment).where(Payment.created_at >= start, Payment.created_at < end)
-        payments = list((await self._session.execute(in_day)).scalars().all())
+        payments = list((await self._reads.execute(in_day)).scalars().all())
 
         unmatched = intent_ids - {p.stripe_payment_intent_id for p in payments}
         elsewhere = select(Payment).where(equals_any(Payment.stripe_payment_intent_id, unmatched))
-        payments += (await self._session.execute(elsewhere)).scalars().all()
+        payments += (await self._reads.execute(elsewhere)).scalars().all()
 
         totals = await self._ledger.debit_totals([p.id for p in payments])
         return [

@@ -78,7 +78,10 @@ services:
     <<: *credo-image
     profiles: ["jobs"]
     command: ["python", "-m", "app.reconciliation.job"]
-    environment: *credo-env
+    # Reads from the replica when it is up and current, otherwise the primary.
+    environment:
+      <<: *credo-env
+      DATABASE_REPLICA_URL: postgresql+asyncpg://payments:payments@postgres-replica:5432/payments
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -99,6 +102,8 @@ services:
 
   postgres:
     image: postgres:16-alpine
+    # A mounted rules file (not an init script) also applies to existing volumes.
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     environment:
       POSTGRES_USER: payments
       POSTGRES_PASSWORD: payments
@@ -107,11 +112,39 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U payments"]
       interval: 5s
       timeout: 3s
       retries: 5
+
+  # A streaming, read-only copy of postgres for reports. Its first start clones
+  # the primary; after that it replays the primary's changes continuously.
+  postgres-replica:
+    image: postgres:16-alpine
+    user: postgres
+    environment:
+      PGPASSWORD: payments
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          pg_basebackup -h postgres -U payments -D "$$PGDATA" -R -X stream || exit 1
+          chmod 700 "$$PGDATA"
+        fi
+        exec postgres
+    volumes:
+      - postgres_replica_data:/var/lib/postgresql/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
@@ -153,3 +186,4 @@ services:
 
 volumes:
   postgres_data:
+  postgres_replica_data:

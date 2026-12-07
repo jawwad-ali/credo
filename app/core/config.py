@@ -33,6 +33,8 @@ class Settings(BaseSettings):
 
     # --- PostgreSQL (async SQLAlchemy driver) ---
     database_url: str = "postgresql+asyncpg://payments:payments@localhost:5432/payments"
+    # Optional read replica for reports; empty means read from the primary.
+    database_replica_url: str = ""
 
     # --- Redis (idempotency fast-path + rate limiting, used from Phase 1) ---
     redis_url: str = "redis://localhost:6379/0"

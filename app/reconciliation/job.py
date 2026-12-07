@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.db.replica import report_session
 from app.payments.stripe_gateway import StripeGateway
 from app.reconciliation.service import IntentLister, ReconciliationService
 
@@ -28,8 +29,12 @@ async def run_job(settings: Settings, run_date: date, provider: IntentLister) ->
     """Reconcile ``run_date``, log each break, and return how many there are."""
     engine = create_async_engine(settings.database_url)
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
-            breaks = await ReconciliationService(session, provider).run(run_date)
+        async with (
+            async_sessionmaker(engine, expire_on_commit=False)() as session,
+            report_session(session, settings.database_replica_url) as reader,
+        ):
+            service = ReconciliationService(session, provider, read_session=reader)
+            breaks = await service.run(run_date)
     finally:
         await engine.dispose()
 

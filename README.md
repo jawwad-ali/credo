@@ -95,6 +95,14 @@ To schedule it locally, add a cron entry (02:00 on a machine set to UTC):
 Exit code `0` means the check ran (breaks are logged and stored); non-zero means it
 could not run.
 
+**Read replica.** The Compose stack runs `postgres-replica`, a streaming copy of the
+database, and the job reads from it (`DATABASE_REPLICA_URL`). It only does so once
+the replica has replayed everything the primary had when the job started; if the
+replica is behind or down, the job reads from the primary, so lag never shows up as
+a false break. Results are always written to the primary. No replication slot is
+set up, so a replica that was down for very long may be unable to resume; remove its
+volume and it clones the primary again.
+
 ### Ledger partitions
 
 `ledger_entries` is partitioned by month. The migration creates a year of months in
