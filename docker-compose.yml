@@ -85,6 +85,18 @@ services:
     healthcheck:
       disable: true
 
+  # Scheduled job: creates the ledger's monthly partitions a year ahead.
+  ledger-partitions:
+    <<: *credo-image
+    profiles: ["jobs"]
+    command: ["python", "-m", "app.ledger.partitions"]
+    environment: *credo-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+
   postgres:
     image: postgres:16-alpine
     environment:

@@ -95,6 +95,15 @@ To schedule it locally, add a cron entry (02:00 on a machine set to UTC):
 Exit code `0` means the check ran (breaks are logged and stored); non-zero means it
 could not run.
 
+### Ledger partitions
+
+`ledger_entries` is partitioned by month. The migration creates a year of months in
+advance; run this monthly to keep them coming (cron: `0 3 1 * *`):
+
+```bash
+docker compose run --rm -T ledger-partitions
+```
+
 ## Checks (what CI runs)
 
 ```bash

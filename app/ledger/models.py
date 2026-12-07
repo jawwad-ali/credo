@@ -9,6 +9,10 @@ IMMUTABLE: entries are only ever inserted, never updated or deleted. A mistake
 is fixed by posting a new, reversing transaction — so the ledger is a complete,
 append-only history. (Enforced by convention in Part 1; a DB trigger can harden
 it later.)
+
+PARTITIONED by month on ``created_at`` (migration 0008). In the database the
+primary key is (id, created_at), as Postgres requires; the ORM keeps ``id`` alone
+as the identity, which is enough because ids are random UUIDs.
 """
 
 import uuid

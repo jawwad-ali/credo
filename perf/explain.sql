@@ -32,6 +32,14 @@ SELECT payment_id, sum(amount_minor) FROM ledger_entries
 WHERE payment_id = ANY (:'payment_ids'::uuid[]) AND direction = 'debit'
 GROUP BY payment_id;
 
+SELECT id AS one_payment_id FROM payments WHERE stripe_payment_intent_id = 'pi_500000' \gset
+
+\echo '=== 2b. ledger entries of one payment'
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT payment_id, sum(amount_minor) FROM ledger_entries
+WHERE payment_id = ANY (ARRAY[:'one_payment_id']::uuid[]) AND direction = 'debit'
+GROUP BY payment_id;
+
 \echo '=== 3. webhook: find the payment for a Stripe intent'
 EXPLAIN (ANALYZE, COSTS OFF)
 SELECT * FROM payments WHERE stripe_payment_intent_id = 'pi_500000';
