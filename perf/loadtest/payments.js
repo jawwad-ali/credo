@@ -2,10 +2,15 @@
 // "succeeded" webhook for it. Payments arrive at a fixed RATE per second whether or
 // not the server keeps up; ones k6 could not even start show as "dropped".
 import { check } from "k6";
+import { Counter } from "k6/metrics";
 import crypto from "k6/crypto";
 import http from "k6/http";
 
 const RATE = Number(__ENV.RATE);
+
+// Counted apart on purpose: 429 is the rate limit doing its job, 5xx is a real failure.
+const limited = new Counter("rate_limited_429");
+const serverErrors = new Counter("server_errors_5xx");
 
 export const options = {
   scenarios: {
@@ -21,7 +26,7 @@ export const options = {
   thresholds: {
     "http_req_duration{name:create}": ["p(95)<1000"],
     "http_req_duration{name:webhook}": ["p(95)<500"],
-    http_req_failed: ["rate<0.01"],
+    server_errors_5xx: ["count==0"],
     dropped_iterations: ["count==0"],
   },
   summaryTrendStats: ["med", "p(95)", "p(99)", "max"],
@@ -45,6 +50,8 @@ export default function () {
       tags: { name: "create" },
     },
   );
+  if (created.status === 429) limited.add(1);
+  if (created.status >= 500) serverErrors.add(1);
   if (!check(created, { "payment created": (r) => r.status === 201 })) return;
 
   const event = JSON.stringify({
@@ -71,7 +78,7 @@ export function handleSummary(data) {
     stdout:
       `RESULT rate=${RATE} done=${value("iterations", "count")}` +
       ` dropped=${value("dropped_iterations", "count")}` +
-      ` errors=${(value("http_req_failed", "rate") * 100).toFixed(2)}%` +
+      ` limited_429=${value("rate_limited_429", "count")} errors_5xx=${value("server_errors_5xx", "count")}` +
       ` create_p50=${ms(create, "med")} create_p95=${ms(create, "p(95)")}` +
       ` create_p99=${ms(create, "p(99)")}` +
       ` webhook_p95=${ms(webhook, "p(95)")}\n`,

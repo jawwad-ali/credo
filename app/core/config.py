@@ -40,8 +40,10 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # --- Rate limit: requests allowed per API key in each window ---
-    rate_limit_requests: int = Field(default=600, gt=0)
-    rate_limit_window_seconds: int = Field(default=60, gt=0)
+    # 15 per second per key, chosen from the target (~12 payments/s average for
+    # 1M/day, with headroom). Measured in perf/load-report.md.
+    rate_limit_requests: int = Field(default=15, gt=0)
+    rate_limit_window_seconds: int = Field(default=1, gt=0)
 
     # --- Kafka (event backbone, used from Phase 3) ---
     kafka_bootstrap_servers: str = "localhost:9092"

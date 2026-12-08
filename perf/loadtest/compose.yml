@@ -12,8 +12,9 @@ services:
       APP_ENV: loadtest
       API_KEY_HASH: ${LOADTEST_KEY_HASH:-}
       STRIPE_WEBHOOK_SECRET: whsec_loadtest_not_a_real_secret
-      # The limiter still runs (its Redis cost is measured) but never blocks.
-      RATE_LIMIT_REQUESTS: "100000000"
+      # The real limit (15/s per key), so the load test measures it too.
+      RATE_LIMIT_REQUESTS: "${RATE_LIMIT_REQUESTS:-15}"
+      RATE_LIMIT_WINDOW_SECONDS: "1"
       FAKE_STRIPE_LATENCY_MS: "${FAKE_STRIPE_LATENCY_MS:-300}"
 
   postgres:

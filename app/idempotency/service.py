@@ -1,20 +1,24 @@
 """Idempotency service (spec section 9).
 
-Lets a client safely retry a POST. The first request is processed and its
-response is stored under the client's Idempotency-Key; any later request that
-sends the same key gets that stored response back instead of charging or posting
-twice.
+Lets a client safely retry a POST. The request is recorded under its
+Idempotency-Key before any side effect happens, and its response is stored when it
+finishes. A later request with the same key gets that stored response back instead
+of charging or posting twice.
 
 Decision table for a given key:
 
-  * key unseen             -> ``lookup`` returns None; the caller processes, then ``save``s
-  * same key, same request -> replay the stored response, do NOT reprocess
-  * same key, diff request -> ``IdempotencyConflictError`` (HTTP 409 in Part 5)
+  * key unseen                 -> ``reserve`` it, then do the work, then ``complete``
+  * same key, response stored  -> replay the stored response, do NOT reprocess
+  * same key, response NULL    -> in progress (finish it or ask the client to wait)
+  * same key, diff request     -> ``IdempotencyConflictError`` (HTTP 409)
 
 "Same request" is decided by a fingerprint (a hash of method + path + body), not
-by trusting the client. The key is the table's primary key, so even two
-identical requests racing in parallel can't both insert the row — the second
-hits a unique-violation, which the endpoint (Part 5) turns into a replay.
+by trusting the client. The key is the table's primary key, so two identical
+requests racing in parallel can't both insert the row: the second hits a
+unique-violation.
+
+Reserving and completing are separate short transactions by design, so no database
+connection is held while we wait on Stripe (see app/payments/router.py).
 """
 
 import hashlib
@@ -61,25 +65,23 @@ class IdempotencyService:
         if record.request_fingerprint != fingerprint:
             raise IdempotencyConflictError(record.key)
 
-    async def save(
-        self,
-        key: str,
-        fingerprint: str,
-        *,
-        status: int,
-        body: dict[str, Any],
-        ttl: timedelta = DEFAULT_TTL,
+    async def reserve(
+        self, key: str, fingerprint: str, *, ttl: timedelta = DEFAULT_TTL
     ) -> IdempotencyKey:
-        """Persist the response for this key (flushes, but the caller commits)."""
+        """Record that this key is in progress (flushes; the caller commits)."""
         now = datetime.now(tz=UTC)
         record = IdempotencyKey(
             key=key,
             request_fingerprint=fingerprint,
-            response_status=status,
-            response_body=body,
             created_at=now,
             expires_at=now + ttl,
         )
         self._session.add(record)
         await self._session.flush()
         return record
+
+    async def complete(self, record: IdempotencyKey, *, status: int, body: dict[str, Any]) -> None:
+        """Store the final response for a reserved key (flushes; the caller commits)."""
+        record.response_status = status
+        record.response_body = body
+        await self._session.flush()
