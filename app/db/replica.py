@@ -25,15 +25,21 @@ logger = logging.getLogger(__name__)
 
 async def _has_caught_up(primary: AsyncSession, replica: AsyncSession, within: float) -> bool:
     target = await primary.scalar(text("SELECT pg_current_wal_lsn()::text"))
-    reached_query = text("SELECT pg_last_wal_replay_lsn() >= CAST(CAST(:target AS text) AS pg_lsn)")
+    # Two facts, asked together. A freshly started standby can report a NULL replay
+    # position until it replays something, so NULL alone does not mean "not a replica".
+    status_query = text(
+        "SELECT pg_is_in_recovery(), "
+        "pg_last_wal_replay_lsn() >= CAST(CAST(:target AS text) AS pg_lsn)"
+    )
     loop = asyncio.get_running_loop()
     deadline = loop.time() + within
     while True:
-        reached = await replica.scalar(reached_query, {"target": target})
+        in_recovery, reached = (await replica.execute(status_query, {"target": target})).one()
+        if not in_recovery:
+            return False  # a normal server, not a standby: waiting cannot help
         if reached:
             return True
-        # NULL means that server is not a replica at all, so waiting cannot help.
-        if reached is None or loop.time() >= deadline:
+        if loop.time() >= deadline:
             return False
         await asyncio.sleep(_POLL_SECONDS)
 
