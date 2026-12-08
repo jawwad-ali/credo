@@ -1,0 +1,64 @@
+name: Deploy
+
+# Runs on every merge to main (and by hand). Tests must pass first; then the
+# image is built and pushed to ECR under the commit SHA. The EC2 step comes later.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Needed for OIDC: lets this job ask AWS for a short-lived role. No AWS keys are stored.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-north-1
+  # The role only accepts jawwad-ali/credo on main (see its trust policy in docs/deploy.md).
+  AWS_DEPLOY_ROLE_ARN: arn:aws:iam::375760496265:role/credo-github-deploy
+  ECR_REPOSITORY: credo
+
+jobs:
+  test:
+    name: lint · type-check · test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy app notification_service tests perf
+      - run: pytest
+
+  build-and-push:
+    name: build image and push to ECR
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get short-lived AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: true
+          # Tags are immutable in ECR, so each image is named after its commit.
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
