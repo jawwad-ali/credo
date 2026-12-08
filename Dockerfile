@@ -31,6 +31,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
+# Pick up Debian security patches (e.g. OpenSSL) on top of the base image.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 # Dedicated unprivileged user — never run the app as root.
 RUN groupadd --system app \
     && useradd --system --gid app --home-dir /app --shell /sbin/nologin app
