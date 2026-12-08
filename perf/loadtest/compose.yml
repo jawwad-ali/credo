@@ -1,0 +1,36 @@
+# Added on top of docker-compose.yml by run.sh. No host ports are published, so it
+# does not clash with anything else running on the machine.
+services:
+  app:
+    ports: !reset []
+    command:
+      ["uvicorn", "perf.loadtest.app:app", "--host", "0.0.0.0", "--port", "8000",
+       "--workers", "${WORKERS:-1}"]
+    volumes:
+      - ./perf:/app/perf:ro
+    environment:
+      APP_ENV: loadtest
+      API_KEY_HASH: ${LOADTEST_KEY_HASH:-}
+      STRIPE_WEBHOOK_SECRET: whsec_loadtest_not_a_real_secret
+      # The limiter still runs (its Redis cost is measured) but never blocks.
+      RATE_LIMIT_REQUESTS: "100000000"
+      FAKE_STRIPE_LATENCY_MS: "${FAKE_STRIPE_LATENCY_MS:-300}"
+
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+
+  k6:
+    image: grafana/k6:1.0.0
+    profiles: ["loadtest"]
+    command: ["run", "--quiet", "/scripts/payments.js"]
+    volumes:
+      - ./perf/loadtest:/scripts:ro
+    environment:
+      BASE_URL: http://app:8000
+      API_KEY: loadtest-key
+      WEBHOOK_SECRET: whsec_loadtest_not_a_real_secret
+      DURATION: ${DURATION:-60s}

@@ -13,7 +13,7 @@
 
 > ***Credo*** is Latin for *"I trust"* — the root of the word **credit**. Every payment is an act of trust; a double-entry ledger is how you keep it honest.
 
-> ⚠️ **Learning + portfolio project. No real money — Stripe TEST mode only.** Built phase by phase. Full spec: [`payment-platform-plan.md`](./payment-platform-plan.md). **Current status: Phase 5 (reconciliation) runs locally.**
+> ⚠️ **Learning + portfolio project. No real money — Stripe TEST mode only.** Built phase by phase. Full spec: [`payment-platform-plan.md`](./payment-platform-plan.md). **Current status: Phase 6 (scale and load test) done locally.**
 
 ## About
 
@@ -112,12 +112,23 @@ advance; run this monthly to keep them coming (cron: `0 3 1 * *`):
 docker compose run --rm -T ledger-partitions
 ```
 
+## Load test
+
+On one laptop, with Stripe faked as a 300 ms pause and four API processes, the whole
+pipeline sustained **25 payments/s for 5 minutes** with no errors and p95 585 ms.
+The 200–500/s design peak is **not** reached; the report explains where it is limited:
+[`perf/load-report.md`](./perf/load-report.md).
+
+```bash
+WORKERS=4 DURATION=5m perf/loadtest/run.sh "25"
+```
+
 ## Checks (what CI runs)
 
 ```bash
 ruff check .          # lint
 ruff format --check . # formatting
-mypy app notification_service tests  # strict type checking
+mypy app notification_service tests perf  # strict type checking
 pytest                # tests
 ```
 
@@ -131,7 +142,7 @@ pytest                # tests
 | 3 | Kafka + outbox + idempotent ledger consumer | ✅ |
 | 4 | Notification microservice | ✅ |
 | 5 | Reconciliation (local → Lambda + EventBridge) | ✅ local · AWS in Phase 7 |
-| 6 | Scale & prove (indexes, partitioning, k6) | ⬜ |
+| 6 | Scale & prove (indexes, partitioning, k6) | ✅ measured · peak target not reached |
 | 7 | Deploy to AWS free tier | ⬜ |
 | 8 | Next.js dashboard | ⬜ |
 | 9 | Case-study page | ⬜ |
