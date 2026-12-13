@@ -1,6 +1,9 @@
 # Deploy plan: AWS (Phase 7)
 
-Status: **plan only**. No AWS resource exists yet except the $5/month budget alert.
+Status: **in progress**. Built so far: $5/month budget alert, ECR repository `credo` (with
+lifecycle policy), IAM roles `credo-github-deploy` and `credo-ec2-app`, GitHub OIDC provider,
+and the Deploy workflow (image push to ECR on every merge to `main`). Not built yet: EC2, RDS,
+SSM parameters, S3, Lambda.
 Account: a root login for now (decided by the owner); a dedicated IAM admin user is the
 recommended next step.
 
@@ -55,6 +58,34 @@ a quoted price.
 
 **Budget:** $5/month, alerts at 80% and 100% (already set, `credo-monthly-5usd`).
 
+### Run only when needed (decided by the owner)
+
+The EC2 server is **not** left running 24/7. Each session it is created, used, and then
+**terminated**. Stop vs terminate:
+
+| Action | Compute charge | Disk charge | Data |
+|--------|----------------|-------------|------|
+| Stop | None while stopped | Yes, small (root volume) | Kept |
+| Terminate | None | None (root volume deleted by default) | Deleted |
+
+Default: **terminate**. Setup is automated with a user-data script so a new instance comes up
+the same way every time. No Elastic IP is allocated (an unattached one is charged).
+
+**RDS:** a stopped RDS instance restarts by itself after 7 days and still bills storage.
+Create it only for a test session and delete it when done (take a snapshot first if the
+data matters). Deleting it loses its data, so this is the owner's call each time.
+
+### Image security gate
+
+ECR scan results are checked before a deploy:
+
+- Critical: must be 0.
+- High: must be 0 where a fixed version exists. Bugs without a fix are recorded here and
+  tracked.
+- Current image (`c28ffb7`, digest `sha256:c8bc269f...`): Critical 0, High 4, Medium 2, Low 0.
+  All 4 High are in `util-linux` (a local-user bind-mount issue; the container has no shell
+  user, so practical risk is low). Next step: check whether Debian has a fixed version.
+
 ## 4. Security
 
 - Root user is in use for now. Move to an IAM admin user before the CI role is created.
@@ -89,10 +120,11 @@ a quoted price.
 
 ## 8. Order of work
 
-1. Plan (this file).
-2. ECR repository and first image push (manual).
-3. IAM roles for EC2 (SSM read) and GitHub OIDC.
-4. SSM parameters (Stripe key, DB password) — entered by the owner.
+1. Plan (this file). ✅
+2. ECR repository and first image push. ✅ (push done by the Deploy workflow)
+3. IAM roles for EC2 (SSM read) and GitHub OIDC. ✅
+3a. Check Debian fix for `util-linux` and rebuild the image. ⏳
+4. SSM parameters (Stripe key, DB password) — entered by the owner. ⏳
 5. RDS instance (private, no public access).
 6. EC2 instance, security groups, Docker, compose stack.
 7. Smoke test on the public address.
