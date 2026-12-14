@@ -1,0 +1,16 @@
+#!/bin/bash
+# Runs once, on first boot, as root. Terraform fills in the placeholder values.
+# Step 1 of the server: Docker, then the Credo image from ECR.
+# The compose stack (Postgres/Redis/Kafka/Nginx) comes in the next step.
+set -euo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+usermod -aG docker ec2-user
+
+REGISTRY="${account_id}.dkr.ecr.${region}.amazonaws.com"
+
+aws ecr get-login-password --region "${region}" \
+  | docker login --username AWS --password-stdin "$REGISTRY"
+
+docker pull "$REGISTRY/credo:${image_tag}"

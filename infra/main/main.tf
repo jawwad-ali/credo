@@ -1,7 +1,7 @@
 data "aws_caller_identity" "current" {}
 
 locals {
-  account_id = data.aws_caller_identity.current.account_id
+  account_id       = data.aws_caller_identity.current.account_id
   github_oidc_host = "token.actions.githubusercontent.com"
 }
 
@@ -42,10 +42,10 @@ resource "aws_ecr_lifecycle_policy" "credo" {
         rulePriority = 2
         description  = "Keep only the 10 most recent tagged images"
         selection = {
-          tagStatus     = "tagged"
+          tagStatus      = "tagged"
           tagPatternList = ["*"]
-          countType     = "imageCountMoreThan"
-          countNumber   = 10
+          countType      = "imageCountMoreThan"
+          countNumber    = 10
         }
         action = { type = "expire" }
       },
