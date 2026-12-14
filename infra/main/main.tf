@@ -175,6 +175,15 @@ data "aws_iam_policy_document" "ec2_server" {
     resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter/credo/*"]
   }
 
+  # The database password: RDS creates and rotates it in Secrets Manager, in a
+  # secret whose name starts with "rds!db-". Read only, and only those secrets.
+  statement {
+    sid       = "ReadRdsManagedPassword"
+    effect    = "Allow"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["arn:aws:secretsmanager:${var.region}:${local.account_id}:secret:rds!db-*"]
+  }
+
   statement {
     sid    = "CredoLogs"
     effect = "Allow"

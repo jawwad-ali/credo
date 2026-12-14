@@ -1,0 +1,118 @@
+# Production stack on the EC2 server. The database is RDS, not a container.
+# Values in ${...} come from /opt/credo/.env, which credo-deploy writes from SSM and
+# Secrets Manager on every deploy. That file is root-only and never leaves the server.
+name: credo
+
+# Every container's output goes to CloudWatch Logs, one stream per service.
+x-logging: &logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION}
+    awslogs-group: ${LOG_GROUP}
+    tag: "{{.Name}}"
+
+# Shared by every service that runs our image.
+x-credo: &credo
+  image: ${CREDO_IMAGE}
+  env_file: [.env]
+  logging: *logging
+  restart: unless-stopped
+
+# Background processes: wait for the schema and Kafka. The image's healthcheck
+# probes the API on :8000, which they don't serve, so it is switched off.
+x-worker: &worker
+  <<: *credo
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    kafka:
+      condition: service_healthy
+  healthcheck:
+    disable: true
+  mem_limit: 256m
+
+services:
+  # One-shot: brings the RDS schema up to date, then exits.
+  migrate:
+    <<: *credo
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    mem_limit: 384m
+
+  app:
+    <<: *credo
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    mem_limit: 384m
+
+  relay:
+    <<: *worker
+    command: ["python", "-m", "app.workers.relay"]
+
+  ledger-worker:
+    <<: *worker
+    command: ["python", "-m", "app.workers.ledger_consumer"]
+
+  notification-service:
+    <<: *worker
+    command: ["python", "-m", "notification_service.worker"]
+
+  # The only container with a public port. It forwards to the app on :8000.
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+    mem_limit: 64m
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging: *logging
+    restart: unless-stopped
+    mem_limit: 128m
+
+  # Single-broker Kafka (KRaft), reachable only inside this network. The heap is
+  # capped so the whole stack fits in 2 GB. Its data lives in the container: a
+  # restart keeps it, a re-create loses it. Production would use MSK.
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://kafka:9092,CONTROLLER://kafka:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx256m"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging: *logging
+    restart: unless-stopped
+    mem_limit: 768m

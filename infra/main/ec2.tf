@@ -58,6 +58,19 @@ variable "image_tag" {
   type        = string
 }
 
+variable "compose_version" {
+  description = "Docker Compose release installed on the server (checked against its SHA-256)."
+  type        = string
+  default     = "v5.8.1"
+}
+
+# Container logs from the server (Docker's awslogs driver). Kept between sessions;
+# old lines are deleted after a week so storage stays near zero.
+resource "aws_cloudwatch_log_group" "app" {
+  name              = "/credo/app"
+  retention_in_days = 7
+}
+
 resource "aws_instance" "app" {
   ami                         = data.aws_ssm_parameter.al2023.value
   instance_type               = var.instance_type
@@ -78,10 +91,21 @@ resource "aws_instance" "app" {
     encrypted   = true
   }
 
+  # Everything the server needs to start, rendered into one boot script. The DB
+  # values make Terraform create RDS first, then this server.
   user_data = templatefile("${path.module}/user-data.sh.tftpl", {
-    region     = var.region
-    account_id = local.account_id
-    image_tag  = var.image_tag
+    region          = var.region
+    registry        = "${local.account_id}.dkr.ecr.${var.region}.amazonaws.com"
+    image_tag       = var.image_tag
+    compose_version = var.compose_version
+    db_host         = aws_db_instance.credo.address
+    db_name         = aws_db_instance.credo.db_name
+    db_secret_arn   = aws_db_instance.credo.master_user_secret[0].secret_arn
+    log_group       = aws_cloudwatch_log_group.app.name
+    compose_file    = file("${path.module}/server/compose.yml")
+    nginx_conf      = file("${path.module}/server/nginx.conf")
+    render_env      = file("${path.module}/server/render_env.py")
+    deploy_script   = file("${path.module}/server/credo-deploy.sh")
   })
 
   # Replace the instance (not edit it) when the boot script changes.

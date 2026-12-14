@@ -33,8 +33,10 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Inject the URL from the environment rather than alembic.ini.
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# Inject the URL from the environment rather than alembic.ini. Alembic's config is
+# a ConfigParser, where "%" starts an interpolation, so a URL-encoded password
+# (e.g. "%23" for "#", as on RDS) must have each "%" doubled or Alembic fails.
+config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
