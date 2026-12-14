@@ -113,6 +113,10 @@ ECR scan results are checked before a deploy:
 - **RDS TLS without certificate check.** `ssl=require` encrypts the connection but does not
   verify the server's certificate. Fix: ship the RDS CA bundle and verify it.
 - **The app uses the RDS master user.** Fix: a separate least-privilege database user.
+- **Default VPC.** Its subnets have a route to the internet, and RDS sits in them. It is still
+  unreachable from outside: no public address, and its security group accepts only the app
+  server. Fix: our own VPC with private subnets for RDS (kept out for now because private
+  subnets need a NAT gateway or VPC endpoints, which have a fixed monthly cost).
 - **Kafka data lives in its container.** A restart keeps it; re-creating the container loses
   events that were relayed but not yet consumed. Production would use MSK.
 
@@ -133,9 +137,23 @@ Remove-Variable s, v
 API key: generate a random key, keep it on your machine, and store **only its SHA-256 hash**
 in `/credo/api_key_hash`. The raw key is what you send as `Authorization: Bearer <key>`.
 
-`/credo/stripe_webhook_secret` (`whsec_...`) is set once a public URL exists (from
-`stripe listen` or the Stripe test dashboard). Until then deploys work, and webhooks are
-rejected.
+`/credo/stripe_webhook_secret` (`whsec_...`) comes from `stripe listen --print-secret`. Until
+it is set, deploys work and webhooks are rejected. After setting it, run `credo-deploy` again
+on the server so the app reads it.
+
+**Stripe CLI runs in Docker** (`stripe/stripe-cli`), because Windows Application Control blocks
+`stripe.exe` on the owner's machine. The test key goes in through the `STRIPE_API_KEY`
+environment variable, read from SSM, so no `stripe login` is needed:
+
+```powershell
+$env:STRIPE_API_KEY = aws ssm get-parameter --name /credo/stripe_secret_key --with-decryption --query Parameter.Value --output text
+docker run -d --name credo-stripe-listen -e STRIPE_API_KEY stripe/stripe-cli:latest listen `
+  --events payment_intent.succeeded,payment_intent.payment_failed `
+  --forward-to http://<server-ip>/api/v1/webhooks/stripe
+```
+
+`--events` is required by current CLI versions. Remove the container before the server is
+destroyed, so events never go to an IP that AWS has given to someone else.
 
 ## 6. Deploy steps
 
@@ -171,7 +189,36 @@ terraform destroy -target aws_instance.app -target aws_db_instance.credo `
 Server logs: CloudWatch → Log groups → `/credo/app`. Shell on the server: EC2 → the instance →
 Connect → Session Manager.
 
-## 9. Open questions (to decide later)
+## 9. First end-to-end run on AWS (14 December 2026)
+
+Image `1b260a3`, t3.small + db.t3.micro in eu-north-1.
+
+| Step | Result |
+|------|--------|
+| `terraform apply` | 6 added, 1 changed; RDS took 7m45s, EC2 16s |
+| Boot to `/readyz` ready | 107 s after the instance was created |
+| `POST /api/v1/payments` ($15.00) | 201 in 0.86 s; PaymentIntent created in Stripe |
+| Same request without the API key | 401 |
+| Confirm with `pm_card_visa` | Stripe: succeeded |
+| Webhook via `stripe listen` | 200; payment status → `succeeded` |
+| Ledger (via outbox → Kafka → ledger-worker) | Cash +1500, merchant −1457, fees −43; sums to 0 |
+| Targeted destroy | 5 destroyed; no instance, DB, RDS secret, volume or Elastic IP left |
+
+The first `stripe listen` exited (missing `--events`), so the webhook for this payment was
+delivered with `stripe events resend`. Screenshots: `docs/screenshots/04` to `10`.
+
+Found during the run, not fixed yet:
+
+- **Stripe's processing fee is not in the ledger.** `FEE_BPS` (2.9%) is the platform's own
+  fee: $0.43 here. Stripe charged $0.74 (2.9% + 30¢) and pays out $14.26, while the ledger
+  shows $15.00 cash. Fix: a Stripe-fees account, filled from the charge's balance transaction.
+- **Kafka errors at startup.** notification-service logged `ERROR` lines about topic
+  `payments.events` in its first second, then joined its group normally. Likely it started
+  before the topic existed. To check.
+- **Flaky CI test.** `test_caught_up_replica_serves_the_report` failed once on CI and passed on
+  rerun. The log does not say why the replica was "not usable"; add the reason to the log.
+
+## 10. Open questions (to decide later)
 
 - **Domain and HTTPS:** optional (spec section 19). Needs a domain and a certificate.
 - **Stripe webhooks on a public URL:** HTTP is enough for `stripe listen` forwarding; the
@@ -179,17 +226,16 @@ Connect → Session Manager.
 - **Unused IAM role `credo-terraform`:** created before we learned root cannot assume roles.
   Delete it, or keep it for the IAM user to assume later.
 
-## 10. Order of work
+## 11. Order of work
 
 1. Plan (this file). ✅
 2. ECR repository and first image push. ✅
 3. IAM roles for EC2 and GitHub OIDC. ✅
 4. Terraform: state bucket, existing resources imported. ✅
 5. EC2 and RDS in Terraform, created and destroyed once. ✅
-6. Production stack: compose, nginx, `credo-deploy`, boot script. ✅ (written and checked
-   locally; not yet run on AWS)
-7. SSM parameters set by the owner. ⏳
-8. Session: apply → smoke test → one test payment → screenshots → destroy. ⏳
+6. Production stack: compose, nginx, `credo-deploy`, boot script. ✅
+7. SSM parameters: Stripe test key, API key hash, webhook secret. ✅
+8. Session: apply → smoke test → one test payment → screenshots → destroy. ✅ (section 9)
 9. Auto-deploy on merge to `main` (SSM Run Command). ⏳
 10. S3 bucket, Lambda, EventBridge for reconciliation. ⏳
 11. Check Debian fix for `util-linux` and rebuild the image. ⏳
