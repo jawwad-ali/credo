@@ -16,6 +16,7 @@ on:
       - "docs/**"
       - "tests/**"
       - "perf/**"
+      - "frontend/**"
       - "infra/**"
       - "docker/**"
       - "docker-compose.yml"
