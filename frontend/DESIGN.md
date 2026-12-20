@@ -101,7 +101,7 @@ failed and how to fix it.
 
 ## How it talks to the API
 
-Next.js (App Router, TypeScript). The server side calls the API with the key from its own
+Next.js (App Router, TypeScript, Tailwind). The server side calls the API with the key from its own
 environment, so the key never reaches the browser and the API needs no CORS.
 
 ## Open before release

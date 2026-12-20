@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+/* Tokens from DESIGN.md. Light or dark follows the system setting. */
+:root {
+  color-scheme: light dark;
+  --background: #fbf8fb;
+  --surface: #ffffff;
+  --border: #e7dee8;
+  --text: #251528;
+  --muted: #6d5c70;
+  --primary: #9f00b8;
+  --on-primary: #ffffff;
+  --success: #1d7010;
+  --waiting: #8b5e04;
+  --danger: #b81e2b;
+  --split-platform: #df04ff;
+  --split-merchant: #6004ff;
+  --split-stripe: #00a88f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #150e16;
+    --surface: #201721;
+    --border: #3b2e3d;
+    --text: #f2edf3;
+    --muted: #b1a2b3;
+    --primary: #ec70ff;
+    --on-primary: #150e16;
+    --success: #77d369;
+    --waiting: #f5cd47;
+    --danger: #f76e79;
+    --split-platform: #ec70ff;
+    --split-merchant: #9a66ff;
+    --split-stripe: #00c9aa;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-success: var(--success);
+  --color-waiting: var(--waiting);
+  --color-danger: var(--danger);
+  --color-split-platform: var(--split-platform);
+  --color-split-merchant: var(--split-merchant);
+  --color-split-stripe: var(--split-stripe);
+  --font-sans: var(--font-poppins), sans-serif;
+  --text-title: 1.5625rem;
+  --text-figure: 1.9375rem;
+}
+
+body {
+  background: var(--background);
+  color: var(--text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
