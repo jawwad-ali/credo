@@ -99,7 +99,7 @@ class ReconciliationService:
         elsewhere = select(Payment).where(equals_any(Payment.stripe_payment_intent_id, unmatched))
         payments += (await self._reads.execute(elsewhere)).scalars().all()
 
-        totals = await self._ledger.debit_totals([p.id for p in payments])
+        totals = await self._ledger.captured_totals([p.id for p in payments])
         return [
             LedgerRecord(
                 payment_id=p.id,

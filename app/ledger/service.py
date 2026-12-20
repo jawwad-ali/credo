@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounts.constants import CASH_ACCOUNT_ID
 from app.db.filters import equals_any
 from app.ledger.exceptions import InvalidPostingError, UnbalancedTransactionError
 from app.ledger.models import LedgerDirection, LedgerEntry
@@ -76,12 +77,17 @@ class LedgerService:
         await self._session.flush()
         return transaction_id
 
-    async def debit_totals(self, payment_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
-        """Total debited per payment. A payment with no entries is absent."""
+    async def captured_totals(self, payment_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
+        """Money received per payment. A payment with no capture is absent.
+
+        Only debits to CASH count. A payment also has other debits (the Stripe
+        fee), and adding those in would overstate what the customer paid.
+        """
         stmt = (
             select(LedgerEntry.payment_id, func.sum(LedgerEntry.amount_minor))
             .where(
                 equals_any(LedgerEntry.payment_id, payment_ids),
+                LedgerEntry.account_id == CASH_ACCOUNT_ID,
                 LedgerEntry.direction == LedgerDirection.debit,
             )
             .group_by(LedgerEntry.payment_id)

@@ -30,6 +30,7 @@ for table in Base.metadata.tables.values():
     [
         "app.workers.relay",
         "app.workers.ledger_consumer",
+        "app.workers.fee_sync",
         "notification_service.worker",
         "app.reconciliation.job",
     ],

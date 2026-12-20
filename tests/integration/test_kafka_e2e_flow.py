@@ -151,8 +151,8 @@ async def test_outbox_relay_kafka_consumer_end_to_end(
     credits = sum(e.amount_minor for e in entries if e.direction is LedgerDirection.credit)
     assert debits == credits == 1000
     assert await _balance(session, CASH_ACCOUNT_ID) == 1000
-    assert await _balance(session, DEMO_MERCHANT_ACCOUNT_ID) == -971
-    assert await _balance(session, FEES_ACCOUNT_ID) == -29
+    assert await _balance(session, DEMO_MERCHANT_ACCOUNT_ID) == -931
+    assert await _balance(session, FEES_ACCOUNT_ID) == -69
 
 
 async def test_replayed_event_does_not_double_post(

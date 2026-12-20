@@ -19,6 +19,33 @@
 
 Credo is a payments backend designed the way a real one has to be: correct under concurrency, reliable under failure, and provably scalable. It centers on a double-entry ledger (every peso accounted for), idempotent write APIs (no double charges), an outbox-backed Kafka event flow (no lost events), and a daily reconciliation job that flags ledger-vs-provider breaks. A polished Next.js dashboard sits on top.
 
+## Where a $15.00 payment goes
+
+| Account | When the payment succeeds | When Stripe's fee is known | Result |
+|---|---:|---:|---:|
+| Cash | +15.00 | −0.74 | **14.26**, what Stripe pays out |
+| Stripe processing fees (cost) | | +0.74 | 0.74 |
+| Merchant (owed to them) | −14.12 | | 14.12 |
+| Platform fee (revenue) | −0.88 | | 0.88 |
+
+Positive is a debit, negative a credit; every column sums to zero.
+
+**The merchant pays the platform fee, 3.9% + 30¢**, out of their share. Out of that the platform
+pays Stripe (2.9% + 30¢ for a standard card) and keeps the rest: $0.14 here, $1.00 on a $100
+sale. The fee was first 2.9% flat, below Stripe's price; booking Stripe's fee made the loss on
+every payment visible. Cards that Stripe charges more for (international ones, for example) eat
+into the margin.
+
+Stripe does not send its fee with the success webhook (with async capture it is worked out a
+little later), so the capture is booked at once and the `fee-sync` worker comes back for the
+fee. It polls rather than relying on a second webhook, so a missed one cannot lose a fee. The
+`stripe_fees` table (one row per payment) makes a double booking impossible.
+
+Limits: the fixed 30 assumes a two-decimal currency such as USD; the worker asks Stripe about
+one payment at a time (a few per second), so very high volume
+would need Stripe's balance-transaction list instead; it looks back 7 days; a fee in a
+different currency from the payment is saved and logged but not booked (no FX here).
+
 ## Engineering focus (what it demonstrates)
 
 - **Double-entry ledger** — immutable entries; `sum(debits) == sum(credits)` enforced and tested; money stored as integer minor units (never floats).
@@ -147,8 +174,8 @@ pytest                # tests
 | 8 | Next.js dashboard | ⬜ |
 | 9 | Case-study page | ⬜ |
 
-Not built yet: capture and refund endpoints, and the `GET /payments` list. Stripe
-calls are faked in the tests and have not been run against Stripe's API.
+Not built yet: capture and refund endpoints, and the `GET /payments` list. The tests fake
+Stripe; the payment flow has also been run by hand against Stripe test mode.
 
 ## License
 

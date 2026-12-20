@@ -69,8 +69,8 @@ async def test_consumer_posts_ledger_once_and_dedupes(session: AsyncSession) -> 
     assert debits == credits == 1000
 
     assert await _balance(session, CASH_ACCOUNT_ID) == 1000
-    assert await _balance(session, DEMO_MERCHANT_ACCOUNT_ID) == -971
-    assert await _balance(session, FEES_ACCOUNT_ID) == -29
+    assert await _balance(session, DEMO_MERCHANT_ACCOUNT_ID) == -931
+    assert await _balance(session, FEES_ACCOUNT_ID) == -69
 
     # The event is recorded as processed...
     assert (await session.get(ProcessedEvent, (LEDGER_CONSUMER_GROUP, event.event_id))) is not None

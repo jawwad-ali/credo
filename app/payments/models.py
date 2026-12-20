@@ -1,4 +1,5 @@
-"""Payment ORM model and its status enum (the state machine, spec section 12).
+"""Payment ORM models: the payment and its status enum (the state machine, spec
+section 12), plus the Stripe processing fee recorded against a payment.
 
 Money is stored as an integer in the smallest currency unit (`amount_minor`),
 never a float, so arithmetic is exact. A CHECK constraint keeps it positive.
@@ -65,4 +66,28 @@ class Payment(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+
+class StripeFee(Base):
+    """What Stripe kept from one payment, as its balance transaction reports it.
+
+    The primary key is the payment, so a fee can be recorded only once however
+    often the fee worker sees that payment.
+    """
+
+    __tablename__ = "stripe_fees"
+    __table_args__ = (CheckConstraint("fee_minor >= 0", name="ck_stripe_fees_not_negative"),)
+
+    payment_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("payments.id"), primary_key=True)
+    balance_transaction_id: Mapped[str] = mapped_column(String(255), unique=True)
+    fee_minor: Mapped[int] = mapped_column(BigInteger)
+    # The currency Stripe settled in, which can differ from the payment's.
+    currency: Mapped[str] = mapped_column(String(3))
+    # The ledger transaction that booked the fee. NULL when nothing was booked: a
+    # zero fee, or a fee in a different currency (the ledger does no FX).
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
     )

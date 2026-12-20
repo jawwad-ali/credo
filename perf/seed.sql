@@ -16,8 +16,8 @@ SELECT gen_random_uuid(), p.id, leg.account_id::uuid, leg.direction::ledger_dire
 FROM payments p
 CROSS JOIN (VALUES
     ('00000000-0000-0000-0000-000000000001', 'debit', 1000),
-    ('00000000-0000-0000-0000-000000000010', 'credit', 971),
-    ('00000000-0000-0000-0000-000000000002', 'credit', 29)
+    ('00000000-0000-0000-0000-000000000010', 'credit', 931),
+    ('00000000-0000-0000-0000-000000000002', 'credit', 69)
 ) AS leg (account_id, direction, amount_minor);
 
 INSERT INTO outbox (id, aggregate_id, topic, event_type, payload, created_at, published_at)

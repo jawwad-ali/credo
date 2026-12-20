@@ -7,7 +7,8 @@ The two sides are matched on the Stripe PaymentIntent id. Each side answers "did
 money move?": Stripe by the intent being ``succeeded``, we by having ledger entries.
 At most one break is reported per payment, the one closest to the money.
 
-Refunds are not built yet, so a payment's ledger amount is simply its debit total.
+Refunds are not built yet, so a payment's ledger amount is simply what was debited
+to cash for it.
 """
 
 import uuid

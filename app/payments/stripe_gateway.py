@@ -24,6 +24,10 @@ class WebhookVerificationError(Exception):
     """A Stripe webhook payload failed signature verification (unsigned or forged)."""
 
 
+class PaymentProviderError(Exception):
+    """A call to Stripe failed (network, rate limit, bad key, unknown id)."""
+
+
 @dataclass(frozen=True)
 class PaymentIntentResult:
     """The parts of a Stripe PaymentIntent the app stores/returns."""
@@ -31,6 +35,15 @@ class PaymentIntentResult:
     id: str
     client_secret: str | None
     status: str
+
+
+@dataclass(frozen=True)
+class PaymentFee:
+    """What Stripe kept from one succeeded payment."""
+
+    balance_transaction_id: str
+    fee_minor: int
+    currency: str  # upper-case; the settlement currency
 
 
 @dataclass(frozen=True)
@@ -123,6 +136,40 @@ class StripeGateway:
             )
             for data in await run_in_threadpool(fetch_all)
         ]
+
+    async def get_payment_fee(self, intent_id: str) -> PaymentFee | None:
+        """The processing fee of a succeeded PaymentIntent, or None if not known yet.
+
+        With async capture (Stripe's default) the fee is often missing for a short
+        while after the payment succeeds, so None means "ask again later".
+        """
+
+        def fetch() -> dict[str, Any]:
+            intent = stripe.PaymentIntent.retrieve(
+                intent_id,
+                expand=["latest_charge.balance_transaction"],
+                api_key=self._secret_key,
+            )
+            # The SDK is untyped, so say what to_dict() gives back.
+            data: dict[str, Any] = intent.to_dict()
+            return data
+
+        try:
+            intent = await run_in_threadpool(fetch)
+        except stripe.StripeError as exc:
+            raise PaymentProviderError(str(exc)) from exc
+
+        charge = intent.get("latest_charge")
+        if intent["status"] != "succeeded" or not charge:
+            return None
+        balance = charge.get("balance_transaction")
+        if not balance:
+            return None
+        return PaymentFee(
+            balance_transaction_id=balance["id"],
+            fee_minor=balance["fee"],
+            currency=balance["currency"].upper(),
+        )
 
     def construct_event(self, payload: bytes, signature_header: str) -> dict[str, Any]:
         """Verify the Stripe signature and return the event as a dict.

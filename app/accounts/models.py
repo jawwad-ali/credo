@@ -3,7 +3,7 @@
 An **account** is a party or bucket in the double-entry system. Every ledger
 entry debits or credits exactly one account. Three system accounts (cash, fees,
 suspense) are seeded by the initial migration; merchants and customers are the
-other parties.
+other parties. A fourth system account, Stripe processing fees, is added later.
 
 An **account_balance** is a running total per account, updated in the SAME
 transaction as the entries (Part 3). It is always re-derivable by summing the
@@ -25,7 +25,7 @@ class AccountType(StrEnum):
 
     customer = "customer"  # the payer
     merchant = "merchant"  # we owe them the net (a liability)
-    fees = "fees"  # our fee revenue
+    fees = "fees"  # fee accounts: our fee revenue, and the fees Stripe charges us
     cash = "cash"  # money the platform holds (an asset)
     suspense = "suspense"  # clearing/holding for in-flight or unreconciled amounts
 

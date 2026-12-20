@@ -27,10 +27,10 @@ class _BusyStripe:
         ]
 
 
-async def test_debit_totals_accepts_many_payment_ids(session: AsyncSession) -> None:
+async def test_captured_totals_accepts_many_payment_ids(session: AsyncSession) -> None:
     ids = [uuid.uuid4() for _ in range(_MORE_THAN_THE_PARAMETER_LIMIT)]
 
-    assert await LedgerService(session).debit_totals(ids) == {}
+    assert await LedgerService(session).captured_totals(ids) == {}
 
 
 async def test_reconciliation_handles_a_busy_day(session: AsyncSession) -> None:

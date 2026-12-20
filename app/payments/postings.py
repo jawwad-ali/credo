@@ -3,7 +3,8 @@
 Pure functions (no DB) so the fee math and the double-entry split can be
 unit-tested on their own.
 
-Capturing `amount` splits into three legs:
+The merchant pays the platform fee: it is taken out of their share. Capturing
+`amount` splits into three legs:
 
   * Debit  CASH      amount        (the platform received the money)
   * Credit MERCHANT  amount - fee  (the net the platform owes the merchant)
@@ -11,21 +12,36 @@ Capturing `amount` splits into three legs:
 
 Credits = (amount - fee) + fee = amount = the debit, so the transaction always
 balances.
+
+Stripe then keeps its own processing fee out of that money. It is only known a
+little later, so it is booked as a second transaction:
+
+  * Debit  STRIPE FEES  stripe_fee  (a cost to the platform)
+  * Credit CASH         stripe_fee  (that money never reaches us)
+
+After both, CASH equals what Stripe actually pays out.
 """
 
 import uuid
 
-from app.accounts.constants import CASH_ACCOUNT_ID, FEES_ACCOUNT_ID
+from app.accounts.constants import CASH_ACCOUNT_ID, FEES_ACCOUNT_ID, STRIPE_FEES_ACCOUNT_ID
 from app.ledger.posting import Posting
 
-# Platform fee in basis points (1 bp = 0.01%). 290 bp = 2.90%.
-FEE_BPS = 290
+# Platform fee: 3.90% + 30 cents. It has to cover what Stripe charges the platform
+# for a standard card (2.90% + 30 cents); the rest is the platform's margin.
+# In basis points (1 bp = 0.01%), so 390 bp = 3.90%.
+FEE_BPS = 390
 BPS_DIVISOR = 10_000
+# In the payment's smallest unit: meant for USD and other two-decimal currencies.
+FEE_FIXED_MINOR = 30
 
 
 def calculate_fee(amount_minor: int) -> int:
-    """Platform fee for an amount, floored to whole minor units (integer math)."""
-    return amount_minor * FEE_BPS // BPS_DIVISOR
+    """Platform fee for an amount, in whole minor units (integer math).
+
+    The percentage part is floored. The fee never exceeds the amount itself.
+    """
+    return min(amount_minor, amount_minor * FEE_BPS // BPS_DIVISOR + FEE_FIXED_MINOR)
 
 
 def build_capture_postings(
@@ -36,12 +52,18 @@ def build_capture_postings(
     """Build the balanced debit/credit legs for capturing `amount_minor`."""
     fee = calculate_fee(amount_minor)
     net = amount_minor - fee
-    postings = [
-        Posting.debit(CASH_ACCOUNT_ID, amount_minor, currency),
-        Posting.credit(merchant_account_id, net, currency),
-    ]
-    # Skip a zero-value fee leg: a tiny payment can round the fee down to 0, and
-    # the ledger rejects any posting whose amount is not strictly positive.
-    if fee > 0:
-        postings.append(Posting.credit(FEES_ACCOUNT_ID, fee, currency))
+    postings = [Posting.debit(CASH_ACCOUNT_ID, amount_minor, currency)]
+    # A payment no bigger than the fixed fee leaves the merchant nothing, and the
+    # ledger rejects any posting whose amount is not strictly positive.
+    if net > 0:
+        postings.append(Posting.credit(merchant_account_id, net, currency))
+    postings.append(Posting.credit(FEES_ACCOUNT_ID, fee, currency))
     return postings
+
+
+def build_stripe_fee_postings(fee_minor: int, currency: str) -> list[Posting]:
+    """Build the two legs for the processing fee Stripe kept from a payment."""
+    return [
+        Posting.debit(STRIPE_FEES_ACCOUNT_ID, fee_minor, currency),
+        Posting.credit(CASH_ACCOUNT_ID, fee_minor, currency),
+    ]

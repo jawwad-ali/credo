@@ -67,6 +67,14 @@ services:
     <<: *worker
     command: ["python", "-m", "app.workers.ledger_consumer"]
 
+  # Books the Stripe processing fee once Stripe has worked it out. Needs no Kafka.
+  fee-sync:
+    <<: *worker
+    command: ["python", "-m", "app.workers.fee_sync"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   # The split-out microservice: its own container and consumer group.
   notification-service:
     <<: *worker

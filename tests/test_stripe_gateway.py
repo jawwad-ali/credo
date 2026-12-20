@@ -15,7 +15,12 @@ import pytest
 import stripe
 
 from app.core.config import Settings
-from app.payments.stripe_gateway import StripeGateway, WebhookVerificationError
+from app.payments.stripe_gateway import (
+    PaymentFee,
+    PaymentProviderError,
+    StripeGateway,
+    WebhookVerificationError,
+)
 
 _WEBHOOK_SECRET = "whsec_test_secret"
 
@@ -86,3 +91,68 @@ def test_tampered_payload_is_rejected() -> None:
     tampered = json.dumps({"id": "evt_3", "type": "payment_intent.payment_failed"}).encode()
     with pytest.raises(WebhookVerificationError):
         _gateway().construct_event(tampered, header)  # verify the altered body
+
+
+def _intent_object(**overrides: object) -> stripe.PaymentIntent:
+    """A PaymentIntent with the expanded fee, built as the SDK would build it."""
+    body = {
+        "object": "payment_intent",
+        "id": "pi_1",
+        "status": "succeeded",
+        "latest_charge": {
+            "object": "charge",
+            "id": "ch_1",
+            "balance_transaction": {
+                "object": "balance_transaction",
+                "id": "txn_1",
+                "fee": 74,
+                "currency": "usd",
+            },
+        },
+    }
+    return stripe.PaymentIntent.construct_from({**body, **overrides}, "sk_test_fake")
+
+
+async def test_payment_fee_is_read_from_the_balance_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    def retrieve(intent_id: str, **options: object) -> stripe.PaymentIntent:
+        calls.append({"id": intent_id, **options})
+        return _intent_object()
+
+    monkeypatch.setattr(stripe.PaymentIntent, "retrieve", retrieve)
+
+    fee = await StripeGateway(Settings()).get_payment_fee("pi_1")
+
+    assert fee == PaymentFee(balance_transaction_id="txn_1", fee_minor=74, currency="USD")
+    assert calls[0]["expand"] == ["latest_charge.balance_transaction"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"status": "processing"},
+        {"latest_charge": None},
+        # Async capture: succeeded, but Stripe has not worked out the fee yet.
+        {"latest_charge": {"object": "charge", "id": "ch_1", "balance_transaction": None}},
+    ],
+)
+async def test_payment_fee_is_none_until_stripe_knows_it(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, object]
+) -> None:
+    intent = _intent_object(**overrides)
+    monkeypatch.setattr(stripe.PaymentIntent, "retrieve", lambda *_, **__: intent)
+
+    assert await StripeGateway(Settings()).get_payment_fee("pi_1") is None
+
+
+async def test_stripe_errors_become_provider_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise stripe.APIConnectionError("no network")
+
+    monkeypatch.setattr(stripe.PaymentIntent, "retrieve", fail)
+
+    with pytest.raises(PaymentProviderError):
+        await StripeGateway(Settings()).get_payment_fee("pi_1")
