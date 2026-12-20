@@ -11,15 +11,16 @@ function describe(status: number): string {
   if (status === 400 || status === 422) {
     return "The API did not accept this request. The link may be old or edited.";
   }
+  if (status === 409) {
+    return "This payment is still being created. Wait a minute, then try again.";
+  }
   if (status === 429) {
     return "Too many requests in a short time. Wait a second, then reload.";
   }
   return `The API answered with status ${status}. Check its logs.`;
 }
 
-export async function apiGet<T>(path: string): Promise<ApiResult<T>> {
-  await connection(); // money data is read per request, never while prerendering
-
+async function request<T>(path: string, init: RequestInit): Promise<ApiResult<T>> {
   const { CREDO_API_URL: baseUrl, CREDO_API_KEY: apiKey } = process.env;
   if (!baseUrl || !apiKey) {
     return {
@@ -30,7 +31,8 @@ export async function apiGet<T>(path: string): Promise<ApiResult<T>> {
 
   try {
     const response = await fetch(new URL(`/api/v1${path}`, baseUrl), {
-      headers: { Authorization: `Bearer ${apiKey}` },
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
@@ -43,4 +45,18 @@ export async function apiGet<T>(path: string): Promise<ApiResult<T>> {
       problem: `Cannot reach the API at ${baseUrl}. Check that it is running, then reload.`,
     };
   }
+}
+
+export async function apiGet<T>(path: string): Promise<ApiResult<T>> {
+  await connection(); // money data is read per request, never while prerendering
+  return request<T>(path, {});
+}
+
+/** The API runs a repeat of the same Idempotency-Key once, so a retry cannot pay twice. */
+export function apiPost<T>(path: string, body: unknown, idempotencyKey: string) {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(body),
+  });
 }

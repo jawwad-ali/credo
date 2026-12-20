@@ -32,7 +32,7 @@ Everything around these two stays quiet.
 | Payments | list, filter by status, older pages | `GET /payments` |
 | Payment | amount, status, split bar, ledger | `GET /payments/{id}`, `…/ledger` |
 | Accounts | every account on its debit or credit side, with totals (a trial balance) | `GET /accounts` |
-| New test payment | a Stripe test card payment | `POST /payments` |
+| New test payment | a Stripe test card payment, then each step it passes through | `POST /payments`, then `GET /payments/{id}` and `…/ledger` |
 
 ## Layout
 
@@ -104,9 +104,17 @@ failed and how to fix it.
 Next.js (App Router, TypeScript, Tailwind). The server side calls the API with the key from its own
 environment, so the key never reaches the browser and the API needs no CORS.
 
+## The test payment
+
+Three steps on one screen: the amount, the card, then what the system did with it. The last one
+is a real sequence, so it is a numbered list in the markup and reads top to bottom: Stripe
+accepted the payment, webhook received, ledger posted, Stripe's fee booked. Each ticks when the
+database says so, and a step that does not arrive says which process to check.
+
+The card form is Stripe's Payment Element with the publishable test key, so the card number
+never touches our servers. It is given our colour tokens and Poppins.
+
 ## Open before release
 
 - **No login.** Whoever can open the dashboard can see everything and create test payments.
-  It runs locally only until it has one.
-- **Card confirmation** for the test payment: Stripe's Payment Element with the publishable
-  test key is the proposal; the card number never touches our servers.
+  The dev and start scripts listen on this machine only (127.0.0.1) until it has one.
