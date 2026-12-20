@@ -40,6 +40,11 @@ RUN apt-get update \
 RUN groupadd --system app \
     && useradd --system --gid app --home-dir /app --shell /sbin/nologin app
 
+# Nothing here runs Perl, and Debian's perl-base draws Critical findings from the
+# image scan, so it goes. It is marked "essential" (apt and dpkg scripts use it),
+# which is why this is forced and comes after every package step.
+RUN dpkg --purge --force-remove-essential --force-depends perl-base
+
 WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
