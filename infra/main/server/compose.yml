@@ -22,6 +22,9 @@ x-credo: &credo
 # probes the API on :8000, which they don't serve, so it is switched off.
 x-worker: &worker
   <<: *credo
+  # As the first process in a container, Python ignores "stop", so Docker waits 10 s
+  # before killing it, on every deploy. A small init process passes the signal on.
+  init: true
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -63,6 +66,14 @@ services:
   notification-service:
     <<: *worker
     command: ["python", "-m", "notification_service.worker"]
+
+  # Books the Stripe processing fee once Stripe has worked it out. Needs no Kafka.
+  fee-sync:
+    <<: *worker
+    command: ["python", "-m", "app.workers.fee_sync"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   # The only container with a public port. It forwards to the app on :8000.
   nginx:

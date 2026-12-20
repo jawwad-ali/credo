@@ -89,7 +89,7 @@ data "aws_iam_policy_document" "github_trust" {
 
 resource "aws_iam_role" "github_deploy" {
   name               = "credo-github-deploy"
-  description        = "GitHub Actions on jawwad-ali/credo main: push images to ECR only"
+  description        = "GitHub Actions on jawwad-ali/credo main: push images, deploy them"
   assume_role_policy = data.aws_iam_policy_document.github_trust.json
 }
 
@@ -121,6 +121,82 @@ resource "aws_iam_role_policy" "github_ecr_push" {
   name   = "ecr-push-credo"
   role   = aws_iam_role.github_deploy.id
   policy = data.aws_iam_policy_document.github_ecr_push.json
+}
+
+# The only thing GitHub may run on the server: "deploy this commit". Not the
+# general AWS-RunShellScript document, so it cannot send arbitrary commands.
+resource "aws_ssm_document" "deploy" {
+  name            = "credo-deploy"
+  document_type   = "Command"
+  document_format = "JSON"
+
+  content = jsonencode({
+    schemaVersion = "2.2"
+    description   = "Deploy one Credo image on the app server."
+    parameters = {
+      tag = {
+        type        = "String"
+        description = "Git commit SHA of the image."
+        # Only a commit SHA gets through, so the value cannot smuggle in a command.
+        allowedPattern = "^[0-9a-f]{40}$"
+      }
+    }
+    mainSteps = [{
+      action = "aws:runShellScript"
+      name   = "deploy"
+      inputs = {
+        timeoutSeconds = "1800"
+        runCommand = [
+          # A server that has just started may still be running its boot script.
+          "cloud-init status --wait >/dev/null 2>&1 || true",
+          "/usr/local/bin/credo-deploy {{ tag }} 2>&1",
+        ]
+      }
+    }]
+  })
+}
+
+data "aws_iam_policy_document" "github_deploy_to_server" {
+  statement {
+    sid       = "FindTheServer"
+    effect    = "Allow"
+    actions   = ["ec2:DescribeInstances"] # AWS cannot narrow this to one instance
+    resources = ["*"]
+  }
+
+  # SendCommand is checked twice: against the document and against the server.
+  statement {
+    sid       = "SendOnlyTheDeployDocument"
+    effect    = "Allow"
+    actions   = ["ssm:SendCommand"]
+    resources = [aws_ssm_document.deploy.arn]
+  }
+
+  statement {
+    sid       = "OnlyToTheCredoServer"
+    effect    = "Allow"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:aws:ec2:${var.region}:${local.account_id}:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Name"
+      values   = ["credo-app"]
+    }
+  }
+
+  statement {
+    sid       = "ReadTheResult"
+    effect    = "Allow"
+    actions   = ["ssm:GetCommandInvocation"] # has no resource-level permissions
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_deploy_to_server" {
+  name   = "deploy-to-server"
+  role   = aws_iam_role.github_deploy.id
+  policy = data.aws_iam_policy_document.github_deploy_to_server.json
 }
 
 # ---------------------------------------------------------------------------

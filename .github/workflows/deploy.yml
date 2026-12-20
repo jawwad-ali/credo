@@ -1,7 +1,8 @@
 name: Deploy
 
 # Runs on every merge to main (and by hand). Tests must pass first; then the
-# image is built and pushed to ECR under the commit SHA. The EC2 step comes later.
+# image is built and pushed to ECR under the commit SHA; then, if the server is
+# running, it is told to deploy that image.
 on:
   push:
     branches: [main]
@@ -54,7 +55,17 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      # Tags are immutable, so running this again for the same commit (to deploy it
+      # to a server) must not try to push it a second time.
+      - name: Is this commit's image already in ECR?
+        id: image
+        run: |
+          count="$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$GITHUB_SHA" --query 'length(images)' --output text)"
+          echo "count=$count" >>"$GITHUB_OUTPUT"
+
       - name: Build and push the runtime image
+        if: steps.image.outputs.count == '0'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -62,3 +73,36 @@ jobs:
           push: true
           # Tags are immutable in ECR, so each image is named after its commit.
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+
+  deploy:
+    name: deploy to the server (if one is running)
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # One deploy at a time: a newer one waits instead of overlapping.
+    concurrency:
+      group: deploy-server
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get short-lived AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # An older run that finishes late must not put old code back on the server.
+      - name: Check this is still the newest commit on main
+        id: newest
+        run: |
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "yes=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::main has moved to $head; that commit's run will deploy it."
+          fi
+
+      - name: Deploy this commit
+        if: steps.newest.outputs.yes == 'true'
+        run: bash .github/scripts/deploy-to-server.sh "$GITHUB_SHA"

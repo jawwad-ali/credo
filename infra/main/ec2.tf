@@ -92,8 +92,9 @@ resource "aws_instance" "app" {
   }
 
   # Everything the server needs to start, rendered into one boot script. The DB
-  # values make Terraform create RDS first, then this server.
-  user_data = templatefile("${path.module}/user-data.sh.tftpl", {
+  # values make Terraform create RDS first, then this server. Compressed because
+  # EC2 allows only 16 KB; cloud-init unpacks it on the server.
+  user_data_base64 = base64gzip(templatefile("${path.module}/user-data.sh.tftpl", {
     region          = var.region
     registry        = "${local.account_id}.dkr.ecr.${var.region}.amazonaws.com"
     image_tag       = var.image_tag
@@ -106,7 +107,7 @@ resource "aws_instance" "app" {
     nginx_conf      = file("${path.module}/server/nginx.conf")
     render_env      = file("${path.module}/server/render_env.py")
     deploy_script   = file("${path.module}/server/credo-deploy.sh")
-  })
+  }))
 
   # Replace the instance (not edit it) when the boot script changes.
   user_data_replace_on_change = true

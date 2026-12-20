@@ -4,7 +4,8 @@ Status: **in progress**. Built and kept: $5/month budget alert, ECR repository `
 lifecycle policy), IAM roles `credo-github-deploy` and `credo-ec2-app`, GitHub OIDC provider,
 Terraform state bucket, the Deploy workflow (image push to ECR on every merge to `main`), and
 the `/credo/app` log group. Created per session, then destroyed: the EC2 server and RDS.
-Not built yet: S3 reports bucket, Lambda, auto-deploy to EC2.
+Auto-deploy to the server is written and tested on a local stand-in server, but **not yet run
+on AWS** (section 6). Not built yet: S3 reports bucket, Lambda.
 
 Access: Terraform runs as the IAM user `credo-terraform` (AWS does not let the root user assume
 roles). The console and the AWS MCP server still use the root login for now.
@@ -159,18 +160,58 @@ destroyed, so events never go to an IP that AWS has given to someone else.
 
 1. **Session start:** `terraform apply` creates RDS, then the server. The server's first boot
    installs Docker and Compose, writes the stack files, and runs `credo-deploy <tag>`.
-2. **`credo-deploy <tag>`** (on the server): ECR login → read secrets → write `.env` → pull →
-   `migrate` (alembic) → start everything → wait for `/healthz` and `/readyz` through nginx.
+2. **`credo-deploy <tag>`** (on the server): ECR login → pull the image → read secrets → write
+   `.env` → `migrate` (alembic, while the old version still serves) → replace the containers →
+   wait for `/healthz` and `/readyz` through nginx → check every service stays up.
 3. **Smoke test** from outside: `/healthz`, `/readyz`, then one payment with the API key.
-4. **Automatic (planned):** on merge to `main`, GitHub Actions runs `credo-deploy <new-sha>` on
-   the server through SSM Run Command, then the smoke test.
+4. **Automatic:** on merge to `main`, the Deploy workflow runs the tests, pushes the image,
+   then tells a running server to `credo-deploy` that commit (details below). With no server
+   running, the job just says so and succeeds.
 5. **Session end:** destroy the server and RDS (see the targets in section 8).
+
+### Auto-deploy
+
+GitHub runs one SSM document, `credo-deploy`, which accepts only a 40-character commit SHA.
+The GitHub role may send **only that document**, and **only to the instance tagged
+`Name=credo-app`**: not shell commands, not a session, not the secrets (checked with the IAM
+policy simulator). `.github/scripts/deploy-to-server.sh` waits for the result, prints the
+server's output, and turns the job red if the deploy failed. An older run that finishes late
+is skipped, so it cannot put old code back.
+
+One-time setup, free (run before the first merge that should deploy):
+
+```powershell
+cd infra/main
+terraform apply -target aws_ssm_document.deploy `
+  -target aws_iam_role_policy.github_deploy_to_server -target aws_iam_role.github_deploy
+```
+
+Without it, the deploy job fails with `AccessDenied`, even when no server is running.
+
+| What goes wrong | What `credo-deploy` does | API downtime* |
+|---|---|---|
+| Image or secrets cannot be read | Stops; nothing changed | none |
+| A migration fails | Stops; the old version keeps serving | none |
+| The API or a worker does not stay up | Starts the last good version again | 10–30 s |
+| The old version will not start either | Says so; the server needs a look | until fixed |
+| Nothing (a normal deploy) | Replaces the containers | about 5 s |
+
+\* Measured on a laptop stand-in (Docker inside Docker, fake AWS CLI, real images, Compose
+v5.8.1), not on EC2. It is not zero-downtime: there is one server and one app container.
+
+**Limits.** A worker that crashes only after its first 20 seconds, or hangs, is not noticed.
+A deploy changes the image only: changes to `compose.yml`, `nginx.conf` or the server scripts
+reach a server when it is next created.
 
 ## 7. Rollback
 
-- Every image is tagged with the git commit SHA. Rollback = `credo-deploy <previous-sha>`.
-- Database migrations are forward-only in production. A bad migration is fixed with a new
-  migration, not by editing the old one.
+- Every image is tagged with the git commit SHA. A deploy that fails goes back by itself to
+  the last version that passed (recorded in `/opt/credo/last-good-tag`).
+- Rollback by hand (on the server): `credo-deploy <previous-sha> --no-migrate`. The flag is
+  needed when a migration was added since: an older image does not know the newer revision.
+- Migrations are forward-only and **must only add** (new tables, new columns with defaults),
+  because the previous code keeps running on the new schema. Remove or rename in a later
+  release, once nothing uses the old shape. Never delete an applied migration from the repo.
 - The ledger is append-only, so a rollback never rewrites money history.
 
 ## 8. Commands
@@ -178,7 +219,8 @@ destroyed, so events never go to an IP that AWS has given to someone else.
 ```powershell
 $env:AWS_PROFILE = "credo-terraform"
 cd infra/main
-terraform plan -out tfplan      # review: RDS, server, security groups
+$tag = git rev-parse origin/main   # boot with what is on main now
+terraform plan -var "image_tag=$tag" -out tfplan   # review: RDS, server, security groups
 terraform apply tfplan          # session start
 
 # Session end: only the per-session resources.
@@ -209,9 +251,11 @@ delivered with `stripe events resend`. Screenshots: `docs/screenshots/04` to `10
 
 Found during the run, not fixed yet:
 
-- **Stripe's processing fee is not in the ledger.** `FEE_BPS` (2.9%) is the platform's own
-  fee: $0.43 here. Stripe charged $0.74 (2.9% + 30¢) and pays out $14.26, while the ledger
-  shows $15.00 cash. Fix: a Stripe-fees account, filled from the charge's balance transaction.
+- **Stripe's processing fee was not in the ledger** (fixed 20 December, not yet seen on AWS).
+  Stripe charged $0.74 (2.9% + 30¢) and pays out $14.26, while the ledger showed $15.00 cash.
+  The `fee-sync` worker now books the fee from the charge's balance transaction. That showed
+  the platform fee of the time (2.9%, $0.43) lost money on every payment; it is now
+  3.9% + 30¢. The table above is what the run recorded, at the old rate. See the README.
 - **Kafka errors at startup.** notification-service logged `ERROR` lines about topic
   `payments.events` in its first second, then joined its group normally. Likely it started
   before the topic existed. To check.
@@ -236,6 +280,7 @@ Found during the run, not fixed yet:
 6. Production stack: compose, nginx, `credo-deploy`, boot script. ✅
 7. SSM parameters: Stripe test key, API key hash, webhook secret. ✅
 8. Session: apply → smoke test → one test payment → screenshots → destroy. ✅ (section 9)
-9. Auto-deploy on merge to `main` (SSM Run Command). ⏳
+9. Auto-deploy on merge to `main` (SSM Run Command): written and tested locally; apply the
+   IAM/SSM part and prove it on a real server. ⏳
 10. S3 bucket, Lambda, EventBridge for reconciliation. ⏳
 11. Check Debian fix for `util-linux` and rebuild the image. ⏳
