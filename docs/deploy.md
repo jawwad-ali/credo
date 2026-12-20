@@ -4,8 +4,8 @@ Status: **in progress**. Built and kept: $5/month budget alert, ECR repository `
 lifecycle policy), IAM roles `credo-github-deploy` and `credo-ec2-app`, GitHub OIDC provider,
 Terraform state bucket, the Deploy workflow (image push to ECR on every merge to `main`), and
 the `/credo/app` log group. Created per session, then destroyed: the EC2 server and RDS.
-Auto-deploy to the server is written and tested on a local stand-in server, but **not yet run
-on AWS** (section 6). Not built yet: S3 reports bucket, Lambda.
+Auto-deploy to the server works, proven on AWS on 20 December (sections 6 and 9). Not built
+yet: S3 reports bucket, Lambda.
 
 Access: Terraform runs as the IAM user `credo-terraform` (AWS does not let the root user assume
 roles). The console and the AWS MCP server still use the root login for now.
@@ -201,7 +201,8 @@ Without it, the deploy job fails with `AccessDenied`, even when no server is run
 | Nothing (a normal deploy) | Replaces the containers | about 5 s |
 
 \* Measured on a laptop stand-in (Docker inside Docker, fake AWS CLI, real images, Compose
-v5.8.1), not on EC2. It is not zero-downtime: there is one server and one app container.
+v5.8.1). On the real t3.small a normal deploy was measured at 10 s and a rollback at 20 s
+(section 9). It is not zero-downtime: there is one server and one app container.
 
 **Limits.** A worker that crashes only after its first 20 seconds, or hangs, is not noticed.
 A deploy changes the image only: changes to `compose.yml`, `nginx.conf` or the server scripts
@@ -279,6 +280,18 @@ Image `cfb58c0`. One $15.00 test payment, webhook forwarded by `stripe listen`:
 
 The changes sum to 0, and cash equals what Stripe pays out.
 
+### Auto-deploy on the real server (same session)
+
+| Test | Result | API downtime |
+|---|---|---|
+| Push to `main` | Deploy job updated the server to the new commit (93 s job) | 10.2 s |
+| A deliberately crashing image | Command `Failed`; the previous version started again | 20.3 s |
+| Tag `latest`, `$(id)`, a SHA plus `;id` | Rejected by the SSM document (`InvalidParameters`) | none |
+
+Downtime was measured on the server, probing `/healthz` through nginx about every 0.2 s. The
+crashing image was pushed to ECR under a made-up tag (not through `main`) and then deleted.
+Screenshots: `docs/screenshots/11` (the deploy run) and `12` (the SSM command history).
+
 ## 10. Open questions (to decide later)
 
 - **Domain and HTTPS:** optional (spec section 19). Needs a domain and a certificate.
@@ -297,7 +310,6 @@ The changes sum to 0, and cash equals what Stripe pays out.
 6. Production stack: compose, nginx, `credo-deploy`, boot script. ✅
 7. SSM parameters: Stripe test key, API key hash, webhook secret. ✅
 8. Session: apply → smoke test → one test payment → screenshots → destroy. ✅ (section 9)
-9. Auto-deploy on merge to `main` (SSM Run Command): written and tested locally; apply the
-   IAM/SSM part and prove it on a real server. ⏳
+9. Auto-deploy on merge to `main` (SSM Run Command), with rollback. ✅ (section 9)
 10. S3 bucket, Lambda, EventBridge for reconciliation. ⏳
 11. Check Debian fix for `util-linux` and rebuild the image. ⏳
