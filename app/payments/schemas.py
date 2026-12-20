@@ -40,6 +40,13 @@ class PaymentResponse(BaseModel):
     created_at: datetime
 
 
+class PaymentListResponse(BaseModel):
+    """One page of GET /payments, newest first."""
+
+    items: list[PaymentResponse]
+    next_cursor: str | None = Field(description="Pass back as `cursor`; null on the last page.")
+
+
 class CreatePaymentResponse(PaymentResponse):
     """POST /payments response: the payment plus the PaymentIntent client_secret
     a frontend would use to confirm the card."""

@@ -27,7 +27,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounts.exceptions import AccountBalanceNotFoundError
-from app.accounts.models import AccountBalance
+from app.accounts.models import Account, AccountBalance
+from app.accounts.schemas import AccountResponse
 from app.ledger.models import LedgerDirection
 from app.ledger.posting import Posting
 
@@ -67,6 +68,25 @@ class BalanceService:
         if balance is None:
             raise AccountBalanceNotFoundError(account_id)
         return balance
+
+    async def list_accounts(self) -> list[AccountResponse]:
+        """Every account with its balance. Not paged: accounts are only seeded today."""
+        stmt = (
+            select(Account, AccountBalance)
+            .join(AccountBalance, AccountBalance.account_id == Account.id)
+            .order_by(Account.id)
+        )
+        return [
+            AccountResponse(
+                id=account.id,
+                name=account.name,
+                type=account.type,
+                currency=account.currency,
+                balance_minor=balance.balance_minor,
+                updated_at=balance.updated_at,
+            )
+            for account, balance in (await self._session.execute(stmt)).all()
+        ]
 
     async def _lock_balance(self, account_id: uuid.UUID) -> AccountBalance:
         """SELECT ... FOR UPDATE the balance row so no other txn can touch it."""

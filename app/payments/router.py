@@ -1,4 +1,5 @@
-"""Payments API: create a payment (opens a Stripe PaymentIntent) and read one back.
+"""Payments API: create a payment (opens a Stripe PaymentIntent), list payments, read one
+back and read its ledger entries.
 
 All routes require a valid API key (Bearer auth) and are rate limited per key, via
 the router dependencies. A 429 is raised before the handler runs, so nothing is
@@ -29,7 +30,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,8 +40,16 @@ from app.core.security import require_api_key
 from app.db.session import get_db
 from app.idempotency.models import IdempotencyKey
 from app.idempotency.service import IdempotencyService, build_fingerprint
-from app.payments.models import Payment
-from app.payments.schemas import CreatePaymentRequest, CreatePaymentResponse, PaymentResponse
+from app.ledger.schemas import LedgerEntryResponse
+from app.ledger.service import LedgerService
+from app.payments.models import Payment, PaymentStatus
+from app.payments.queries import InvalidCursorError, decode_cursor, list_payments
+from app.payments.schemas import (
+    CreatePaymentRequest,
+    CreatePaymentResponse,
+    PaymentListResponse,
+    PaymentResponse,
+)
 from app.payments.service import PaymentService, payment_id_for
 from app.payments.stripe_gateway import PaymentGateway, get_payment_gateway
 
@@ -134,9 +143,40 @@ async def create_payment(
     return JSONResponse(status_code=status.HTTP_201_CREATED, content=body)
 
 
-@router.get("/{payment_id}", response_model=PaymentResponse)
-async def get_payment(payment_id: uuid.UUID, session: DbSession) -> PaymentResponse:
+@router.get("", response_model=PaymentListResponse)
+async def get_payments(
+    session: DbSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    payment_status: Annotated[PaymentStatus | None, Query(alias="status")] = None,
+    cursor: str | None = None,
+) -> PaymentListResponse:
+    try:
+        after = decode_cursor(cursor) if cursor else None
+    except InvalidCursorError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid cursor") from None
+    page, next_cursor = await list_payments(
+        session, limit=limit, status=payment_status, after=after
+    )
+    items = [PaymentResponse.model_validate(payment) for payment in page]
+    return PaymentListResponse(items=items, next_cursor=next_cursor)
+
+
+async def _require_payment(session: AsyncSession, payment_id: uuid.UUID) -> Payment:
     payment = await session.get(Payment, payment_id)
     if payment is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Payment {payment_id} not found")
-    return PaymentResponse.model_validate(payment)
+    return payment
+
+
+@router.get("/{payment_id}", response_model=PaymentResponse)
+async def get_payment(payment_id: uuid.UUID, session: DbSession) -> PaymentResponse:
+    return PaymentResponse.model_validate(await _require_payment(session, payment_id))
+
+
+@router.get("/{payment_id}/ledger", response_model=list[LedgerEntryResponse])
+async def get_payment_ledger(
+    payment_id: uuid.UUID, session: DbSession
+) -> list[LedgerEntryResponse]:
+    """Every ledger entry of a payment; empty until its money has moved."""
+    await _require_payment(session, payment_id)
+    return await LedgerService(session).entries_for_payment(payment_id)

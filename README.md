@@ -178,7 +178,7 @@ pytest                # tests
 | 8 | Next.js dashboard | ⬜ |
 | 9 | Case-study page | ⬜ |
 
-Not built yet: capture and refund endpoints, and the `GET /payments` list. The tests fake
+Not built yet: capture and refund endpoints. The tests fake
 Stripe; the payment flow has also been run by hand against Stripe test mode.
 
 ## License

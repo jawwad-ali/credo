@@ -16,10 +16,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounts.constants import CASH_ACCOUNT_ID
+from app.accounts.models import Account
 from app.db.filters import equals_any
 from app.ledger.exceptions import InvalidPostingError, UnbalancedTransactionError
 from app.ledger.models import LedgerDirection, LedgerEntry
 from app.ledger.posting import Posting
+from app.ledger.schemas import LedgerEntryResponse
 
 # A transaction needs at least one debit and one credit.
 MIN_LEGS = 2
@@ -76,6 +78,33 @@ class LedgerService:
         self._session.add_all(entries)
         await self._session.flush()
         return transaction_id
+
+    async def entries_for_payment(self, payment_id: uuid.UUID) -> list[LedgerEntryResponse]:
+        """A payment's entries with their account names, oldest transaction first."""
+        stmt = (
+            select(LedgerEntry, Account.name)
+            .join(Account, Account.id == LedgerEntry.account_id)
+            .where(LedgerEntry.payment_id == payment_id)
+            .order_by(
+                LedgerEntry.created_at,
+                LedgerEntry.transaction_id,
+                LedgerEntry.direction,  # debit sorts before credit
+                Account.name,
+            )
+        )
+        return [
+            LedgerEntryResponse(
+                id=entry.id,
+                transaction_id=entry.transaction_id,
+                account_id=entry.account_id,
+                account_name=name,
+                direction=entry.direction,
+                amount_minor=entry.amount_minor,
+                currency=entry.currency,
+                created_at=entry.created_at,
+            )
+            for entry, name in (await self._session.execute(stmt)).all()
+        ]
 
     async def captured_totals(self, payment_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
         """Money received per payment. A payment with no capture is absent.
