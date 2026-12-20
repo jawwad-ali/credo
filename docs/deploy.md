@@ -180,7 +180,14 @@ The GitHub role may send **only that document**, and **only to the instance tagg
 `Name=credo-app`**: not shell commands, not a session, not the secrets (checked with the IAM
 policy simulator). `.github/scripts/deploy-to-server.sh` waits for the result, prints the
 server's output, and turns the job red if the deploy failed. An older run that finishes late
-is skipped, so it cannot put old code back.
+is skipped if `main` has newer code, so it cannot put old code back.
+
+**What starts a deploy.** Every change, except to files that cannot change the running system:
+docs, `tests/`, `perf/`, `infra/`, local Compose files and the like (the `paths-ignore` list in
+`deploy.yml`). Those run CI only. The list says what to skip, so a new folder deploys by
+default: forgetting an entry costs a needless deploy, never code left behind. A comment edit
+inside a code file does deploy: the filter sees a changed file, not what changed. A test fails
+if anything the Dockerfile copies is on the skip list.
 
 One-time setup, free (run before the first merge that should deploy):
 
@@ -224,7 +231,9 @@ reach a server when it is next created.
 ```powershell
 $env:AWS_PROFILE = "credo-terraform"
 cd infra/main
-$tag = git rev-parse origin/main   # boot with what is on main now
+# Boot with the newest image. (Not the newest commit: a docs commit builds no image.)
+$tag = aws ecr describe-images --repository-name credo --output text `
+  --query "sort_by(imageDetails[?imageTags], &imagePushedAt)[-1].imageTags[0]"
 terraform plan -var "image_tag=$tag" -out tfplan   # review: RDS, server, security groups
 terraform apply tfplan          # session start
 
