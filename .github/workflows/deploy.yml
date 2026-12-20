@@ -1,11 +1,29 @@
 name: Deploy
 
-# Runs on every merge to main (and by hand). Tests must pass first; then the
-# image is built and pushed to ECR under the commit SHA; then, if the server is
-# running, it is told to deploy that image.
+# Runs on every merge to main except ones that cannot change the running system
+# (and by hand). Tests must pass first; then the image is built and pushed to ECR
+# under the commit SHA; then, if the server is running, it is told to deploy it.
 on:
   push:
     branches: [main]
+    # A list of what does NOT deploy, so that a new folder deploys by default: the
+    # worst case is a needless deploy, never code that silently stays behind. These
+    # still run CI. .github/scripts/should-deploy.sh reads this list too, so keep
+    # one double-quoted entry per line.
+    paths-ignore:
+      - "*.md"
+      - "LICENSE"
+      - "docs/**"
+      - "tests/**"
+      - "perf/**"
+      - "infra/**"
+      - "docker/**"
+      - "docker-compose.yml"
+      - "pyproject.toml"
+      - "requirements-dev.txt"
+      - ".env.example"
+      - ".gitignore"
+      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 # Needed for OIDC: lets this job ask AWS for a short-lived role. No AWS keys are stored.
@@ -85,6 +103,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the check below compares this commit with the newest one
 
       - name: Get short-lived AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -93,14 +113,13 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       # An older run that finishes late must not put old code back on the server.
-      - name: Check this is still the newest commit on main
+      - name: Is there newer code on main?
         id: newest
         run: |
-          head="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ "$head" = "$GITHUB_SHA" ]; then
-            echo "yes=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "::notice::main has moved to $head; that commit's run will deploy it."
+          answer="$(bash .github/scripts/should-deploy.sh "$GITHUB_SHA")"
+          echo "yes=$answer" >>"$GITHUB_OUTPUT"
+          if [ "$answer" != true ]; then
+            echo "::notice::main has newer code; that commit's run will deploy it."
           fi
 
       - name: Deploy this commit
