@@ -44,7 +44,7 @@ export function Nav() {
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:static md:w-52 md:shrink-0 md:border-t-0 md:border-r md:p-4"
     >
-      <p className="hidden px-3 pb-5 text-xl font-semibold md:block">Credo</p>
+      <p translate="no" className="hidden px-3 pb-5 text-xl font-semibold md:block">Credo</p>
       {/* The path is only known per request on dynamic routes, so it streams in. */}
       <Suspense fallback={<NavList pathname={null} />}>
         <CurrentNavList />

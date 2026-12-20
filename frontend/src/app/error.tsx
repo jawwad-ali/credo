@@ -10,7 +10,7 @@ export default function ErrorPage({ retry }: { error: Error; retry: () => void }
       <button
         type="button"
         onClick={retry}
-        className="mt-4 min-h-11 rounded-lg bg-primary px-4 font-medium text-on-primary"
+        className="mt-4 min-h-11 rounded-lg bg-primary px-4 font-medium text-on-primary hover:opacity-90"
       >
         Try again
       </button>

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
 import { Nav } from "@/components/nav";
 import "./globals.css";
@@ -14,11 +14,19 @@ export const metadata: Metadata = {
   description: "Payments, ledger and fees of the Credo platform.",
 };
 
+// The browser's own bars match the page background (DESIGN.md).
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fbf8fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#150e16" },
+  ],
+};
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${poppins.variable} antialiased`}>
       <body className="min-h-dvh md:flex">
-        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:p-3">
+        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-surface focus:p-3">
           Skip to content
         </a>
         <Nav />

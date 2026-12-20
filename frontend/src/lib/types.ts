@@ -1,4 +1,4 @@
-/** Shapes the API returns (see app/accounts/schemas.py). */
+/** Shapes the API returns (see the schemas.py files under app/). */
 export type Account = {
   id: string;
   name: string;
@@ -8,3 +8,23 @@ export type Account = {
   balance_minor: number;
   updated_at: string;
 };
+
+export type PaymentStatus =
+  | "created"
+  | "authorized"
+  | "captured"
+  | "succeeded"
+  | "failed"
+  | "refunded"
+  | "partially_refunded";
+
+export type Payment = {
+  id: string;
+  status: PaymentStatus;
+  amount_minor: number;
+  currency: string;
+  external_ref: string | null;
+  created_at: string;
+};
+
+export type PaymentList = { items: Payment[]; next_cursor: string | null };

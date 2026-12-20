@@ -60,6 +60,27 @@ body {
   color: var(--text);
 }
 
+html {
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+
+/* The fixed bar on phones must not cover whatever has focus. */
+@media (max-width: 47.99rem) {
+  html {
+    scroll-padding-bottom: 5rem;
+  }
+}
+
+a,
+button {
+  touch-action: manipulation;
+}
+
+h1,
+h2 {
+  text-wrap: balance;
+}
+
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
