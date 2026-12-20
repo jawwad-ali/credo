@@ -2,7 +2,7 @@ import { Money } from "@/components/money";
 import type { Payment, PaymentStatus } from "@/lib/types";
 
 /** Status is said in words; the colour only repeats it. */
-const STATUS: Record<PaymentStatus, { label: string; colour: string }> = {
+export const STATUS: Record<PaymentStatus, { label: string; colour: string }> = {
   created: { label: "Created", colour: "text-waiting" },
   authorized: { label: "Authorized", colour: "text-waiting" },
   captured: { label: "Captured", colour: "text-waiting" },

@@ -8,6 +8,9 @@ function describe(status: number): string {
   if (status === 401) {
     return "The API rejected the key. CREDO_API_KEY must match the API's API_KEY_HASH.";
   }
+  if (status === 400 || status === 422) {
+    return "The API did not accept this request. The link may be old or edited.";
+  }
   if (status === 429) {
     return "Too many requests in a short time. Wait a second, then reload.";
   }
