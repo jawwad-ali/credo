@@ -93,6 +93,10 @@ ECR scan results are checked before a deploy:
 - Image `c28ffb7` (digest `sha256:c8bc269f...`): Critical 0, High 4, Medium 2, Low 0. All 4
   High are in `util-linux` (a local-user bind-mount issue; the container has no shell user,
   so practical risk is low). Next step: check whether Debian has a fixed version.
+- 20 December: image `d5d3811` had 2 Critical findings in Perl's `Module::Load`, with no Debian
+  fix. The module was not even in the image, and nothing runs Perl, so `perl-base` was removed
+  instead of relaxing the gate. Image `cfb58c0`: Critical 0, High 4 (`util-linux`, no fix
+  offered by Debian), Medium 2.
 
 ## 4. Security
 
@@ -251,7 +255,7 @@ delivered with `stripe events resend`. Screenshots: `docs/screenshots/04` to `10
 
 Found during the run, not fixed yet:
 
-- **Stripe's processing fee was not in the ledger** (fixed 20 December, not yet seen on AWS).
+- **Stripe's processing fee was not in the ledger** (fixed 20 December, seen working on AWS).
   Stripe charged $0.74 (2.9% + 30¢) and pays out $14.26, while the ledger showed $15.00 cash.
   The `fee-sync` worker now books the fee from the charge's balance transaction. That showed
   the platform fee of the time (2.9%, $0.43) lost money on every payment; it is now
@@ -261,6 +265,19 @@ Found during the run, not fixed yet:
   before the topic existed. To check.
 - **Flaky CI test.** `test_caught_up_replica_serves_the_report` failed once on CI and passed on
   rerun. The log does not say why the replica was "not usable"; add the reason to the log.
+
+### Second run: the Stripe fee on AWS (20 December 2026)
+
+Image `cfb58c0`. One $15.00 test payment, webhook forwarded by `stripe listen`:
+
+| Account | Change (cents, debit positive) |
+|---|---:|
+| Cash | +1426 |
+| Stripe processing fees | +74 |
+| Merchant | −1412 |
+| Platform fee | −88 |
+
+The changes sum to 0, and cash equals what Stripe pays out.
 
 ## 10. Open questions (to decide later)
 
