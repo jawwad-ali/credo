@@ -9,8 +9,9 @@ serializes the response from the ORM object via `from_attributes`.
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.accounts.constants import DEFAULT_CURRENCY
 from app.payments.models import PaymentStatus
 
 
@@ -18,11 +19,23 @@ class CreatePaymentRequest(BaseModel):
     """Body for POST /payments."""
 
     amount_minor: int = Field(gt=0, description="Amount in the smallest unit, e.g. cents.")
-    currency: str = Field(pattern=r"^[A-Z]{3}$", description="ISO 4217 code, e.g. USD.")
+    currency: str = Field(
+        pattern=r"^[A-Z]{3}$", description=f"ISO 4217 code. Only {DEFAULT_CURRENCY} for now."
+    )
     customer_account_id: uuid.UUID = Field(description="Account id of the paying customer.")
     external_ref: str | None = Field(
         default=None, max_length=255, description="Caller's own reference."
     )
+
+    @field_validator("currency")
+    @classmethod
+    def _ledger_currency_only(cls, value: str) -> str:
+        """Every account is in one currency; another one would be added to it as is."""
+        if value != DEFAULT_CURRENCY:
+            raise ValueError(
+                f"only {DEFAULT_CURRENCY} is accepted: the ledger does no currency exchange"
+            )
+        return value
 
 
 class PaymentResponse(BaseModel):

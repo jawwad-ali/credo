@@ -178,6 +178,8 @@ pytest                # tests
 | 8 | Next.js dashboard | ⬜ |
 | 9 | Case-study page | ⬜ |
 
+Payments are USD only: the ledger does no currency exchange, so other currencies are refused.
+
 Not built yet: capture and refund endpoints. The tests fake
 Stripe; the payment flow has also been run by hand against Stripe test mode.
 

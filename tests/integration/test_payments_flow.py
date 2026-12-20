@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.accounts.constants import CASH_ACCOUNT_ID, DEMO_CUSTOMER_ACCOUNT_ID
 from app.accounts.models import AccountBalance
 from app.ledger.models import LedgerEntry
+from app.payments.models import Payment
 
 
 def _payment_body(amount_minor: int = 1000, currency: str = "USD") -> dict[str, object]:
@@ -73,3 +74,21 @@ async def test_get_payment_roundtrip_and_404(api_client: AsyncClient) -> None:
 
     missing = await api_client.get(f"/api/v1/payments/{uuid.uuid4()}")
     assert missing.status_code == 404
+
+
+async def test_only_the_ledger_currency_is_accepted(
+    api_client: AsyncClient, session: AsyncSession
+) -> None:
+    """A EUR capture would be added into the USD balances as if it were dollars."""
+    headers = {"Idempotency-Key": "currency-1"}
+
+    refused = await api_client.post(
+        "/api/v1/payments", json=_payment_body(1000, "EUR"), headers=headers
+    )
+
+    assert refused.status_code == 422
+    assert "only USD is accepted" in refused.text
+    assert (await session.execute(select(Payment))).scalars().all() == []
+    # A refused request does not use up its key: the corrected one goes through.
+    accepted = await api_client.post("/api/v1/payments", json=_payment_body(1000), headers=headers)
+    assert accepted.status_code == 201
