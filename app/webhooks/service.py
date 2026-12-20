@@ -70,7 +70,10 @@ class WebhookService:
 
     async def _mark_failed(self, event: dict[str, Any]) -> None:
         payment = await self._find_payment(event)
-        if payment is None or payment.status == PaymentStatus.failed:
+        # Only a payment still waiting can fail. Stripe does not deliver events in order,
+        # so a declined first try can arrive after the retry that succeeded.
+        waiting = (PaymentStatus.created, PaymentStatus.authorized)
+        if payment is None or payment.status not in waiting:
             return
         payment.status = PaymentStatus.failed
         await self._outbox.record_payment_event(payment, PaymentEventType.failed)

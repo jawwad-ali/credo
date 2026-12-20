@@ -116,3 +116,29 @@ async def test_bad_signature_is_rejected(api_client: AsyncClient) -> None:
         headers={"Stripe-Signature": "t=1,v1=deadbeef"},
     )
     assert resp.status_code == 400
+
+
+async def test_late_failure_does_not_undo_a_success(
+    api_client: AsyncClient, session: AsyncSession
+) -> None:
+    """A declined card, then a good one: Stripe may deliver the decline last."""
+    payment_id, intent_id = await _create_payment(api_client, "wh-late-fail")
+    failed = {
+        "id": "evt_late_fail",
+        "type": "payment_intent.payment_failed",
+        "data": {"object": {"id": intent_id}},
+    }
+
+    for event in (_succeeded_event("evt_first_ok", intent_id), failed):
+        payload, headers = _sign(event)
+        resp = await api_client.post("/api/v1/webhooks/stripe", content=payload, headers=headers)
+        assert resp.status_code == 200
+
+    fetched = await api_client.get(f"/api/v1/payments/{payment_id}")
+    assert fetched.json()["status"] == "succeeded"
+    emitted = (
+        await session.execute(
+            select(OutboxEvent.event_type).where(OutboxEvent.aggregate_id == payment_id)
+        )
+    ).scalars()
+    assert list(emitted) == ["PaymentSucceeded"]  # no PaymentFailed for a paid payment
