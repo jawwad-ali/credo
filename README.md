@@ -33,8 +33,12 @@ Positive is a debit, negative a credit; every column sums to zero.
 **The merchant pays the platform fee, 3.9% + 30¢**, out of their share. Out of that the platform
 pays Stripe (2.9% + 30¢ for a standard card) and keeps the rest: $0.14 here, $1.00 on a $100
 sale. The fee was first 2.9% flat, below Stripe's price; booking Stripe's fee made the loss on
-every payment visible. Cards that Stripe charges more for (international ones, for example) eat
-into the margin.
+every payment visible.
+
+**This covers domestic cards only.** Stripe adds 1.5% for international cards and 1% more when
+it has to convert the currency
+([Stripe pricing](https://stripe.com/us/payments/pricing)). That is more than the 1% margin,
+so those payments still lose money. A fee that depends on the card type is not built.
 
 Stripe does not send its fee with the success webhook (with async capture it is worked out a
 little later), so the capture is booked at once and the `fee-sync` worker comes back for the
