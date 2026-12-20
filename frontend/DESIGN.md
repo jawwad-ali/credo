@@ -31,7 +31,7 @@ Everything around these two stays quiet.
 | Overview | the equation, the newest payments | `GET /accounts`, `GET /payments` |
 | Payments | list, filter by status, older pages | `GET /payments` |
 | Payment | amount, status, split bar, ledger | `GET /payments/{id}`, `…/ledger` |
-| Accounts | every account and its balance | `GET /accounts` |
+| Accounts | every account on its debit or credit side, with totals (a trial balance) | `GET /accounts` |
 | New test payment | a Stripe test card payment | `POST /payments` |
 
 ## Layout
