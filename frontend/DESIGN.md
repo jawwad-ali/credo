@@ -47,7 +47,7 @@ Laptop: a narrow side navigation, content left-aligned, amounts right-aligned.
 Phone: navigation moves to a bottom bar, the equation reads downwards like a receipt, table
 rows become stacked rows, and the ledger's two columns stack (debits, then credits).
 
-The ledger is laid out as accountants write it:
+The ledger is laid out as accountants write it, one such table per transaction:
 
     Debit                        Credit
     System Cash     $15.00       Demo Merchant    $14.12

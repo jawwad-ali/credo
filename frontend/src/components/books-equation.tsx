@@ -53,9 +53,8 @@ export function BooksEquation({ books }: { books: Books }) {
           <p className="text-success">Debits and credits match.</p>
         ) : (
           <Problem>
-            The books are off by{" "}
-            <Money amountMinor={Math.abs(books.offBy)} currency={currency} />. Check the ledger
-            before trusting these figures.
+            The books are off by <Money amountMinor={Math.abs(books.offBy)} currency={currency} />.
+            Check the ledger before trusting these figures.
           </Problem>
         )}
         <p className="text-muted">

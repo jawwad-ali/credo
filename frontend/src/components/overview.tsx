@@ -24,14 +24,20 @@ export async function Overview() {
           <h2 id="newest" className="text-xl font-semibold">
             Newest payments
           </h2>
-          <Link href="/payments" className="text-sm text-primary underline underline-offset-4 hover:decoration-2">
+          <Link
+            href="/payments"
+            className="text-sm text-primary underline underline-offset-4 hover:decoration-2"
+          >
             All payments
           </Link>
         </div>
         {payments.data.items.length === 0 ? (
           <p className="text-muted">
             No payments yet.{" "}
-            <Link href="/new" className="text-primary underline underline-offset-4 hover:decoration-2">
+            <Link
+              href="/new"
+              className="text-primary underline underline-offset-4 hover:decoration-2"
+            >
               Create a test payment
             </Link>
           </p>

@@ -24,7 +24,18 @@ export type Payment = {
   amount_minor: number;
   currency: string;
   external_ref: string | null;
+  stripe_payment_intent_id: string | null;
   created_at: string;
+};
+
+export type LedgerEntry = {
+  id: string;
+  transaction_id: string;
+  account_id: string;
+  account_name: string;
+  direction: "debit" | "credit";
+  amount_minor: number;
+  currency: string;
 };
 
 export type PaymentList = { items: Payment[]; next_cursor: string | null };

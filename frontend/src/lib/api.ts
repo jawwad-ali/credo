@@ -2,7 +2,7 @@ import "server-only";
 import { connection } from "next/server";
 
 /** An expected failure comes back as data: thrown messages are hidden in production. */
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; problem: string };
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; problem: string; status?: number };
 
 function describe(status: number): string {
   if (status === 401) {
@@ -34,7 +34,7 @@ export async function apiGet<T>(path: string): Promise<ApiResult<T>> {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
-      return { ok: false, problem: describe(response.status) };
+      return { ok: false, problem: describe(response.status), status: response.status };
     }
     return { ok: true, data: (await response.json()) as T };
   } catch {

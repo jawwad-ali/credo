@@ -1,9 +1,5 @@
+import { CASH_ID, PLATFORM_FEES_ID, STRIPE_FEES_ID } from "./account-ids.ts";
 import type { Account } from "./types";
-
-// Seeded ids (app/accounts/constants.py). Both fee accounts share a type.
-const CASH_ID = "00000000-0000-0000-0000-000000000001";
-const PLATFORM_FEES_ID = "00000000-0000-0000-0000-000000000002";
-const STRIPE_FEES_ID = "00000000-0000-0000-0000-000000000004";
 
 /**
  * The ledger seen as one equation:

@@ -17,10 +17,16 @@ test("only a known status and a single cursor are taken from the URL", () => {
 test("page links keep the filter and escape the cursor", () => {
   assert.equal(pageHref({}), "/payments");
   assert.equal(pageHref({ status: "failed" }), "/payments?status=failed");
-  assert.equal(pageHref({ status: "failed", cursor: "a&b=" }), "/payments?status=failed&cursor=a%26b%3D");
+  assert.equal(
+    pageHref({ status: "failed", cursor: "a&b=" }),
+    "/payments?status=failed&cursor=a%26b%3D",
+  );
 });
 
 test("the API is asked for one page", () => {
   assert.equal(apiPath({}), "/payments?limit=20");
-  assert.equal(apiPath({ status: "created", cursor: "xy" }), "/payments?status=created&cursor=xy&limit=20");
+  assert.equal(
+    apiPath({ status: "created", cursor: "xy" }),
+    "/payments?status=created&cursor=xy&limit=20",
+  );
 });
