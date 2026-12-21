@@ -1,5 +1,6 @@
 import "server-only";
 import { connection } from "next/server";
+import { hasSession } from "@/lib/session";
 
 /** An expected failure comes back as data: thrown messages are hidden in production. */
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; problem: string; status?: number };
@@ -21,6 +22,11 @@ function describe(status: number): string {
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<ApiResult<T>> {
+  // The only place the API key is used, so the only place that has to ask: no session, no key.
+  if (!(await hasSession())) {
+    return { ok: false, problem: "Your session has ended. Sign in again.", status: 401 };
+  }
+
   const { CREDO_API_URL: baseUrl, CREDO_API_KEY: apiKey } = process.env;
   if (!baseUrl || !apiKey) {
     return {

@@ -5,11 +5,15 @@ The design is decided in [DESIGN.md](DESIGN.md).
 ```bash
 cp .env.example .env.local   # set the API's address and key
 npm ci
+npm run set-password         # asks for a dashboard password twice (nothing is shown)
 npm run dev                  # http://localhost:3000
 ```
 
-The key is read only by the Next.js server, never by the browser. The dashboard has no
-login yet, so run it on your own machine only.
+The key is read only by the Next.js server, never by the browser. Every page is behind a
+password: `npm run set-password` needs 16 characters or more and writes its hash and a fresh
+session secret into `.env.local`. Without them nobody can sign in. Run it again to change the
+password; that also signs everyone out. How sign-in works, and what it does not do, is in
+[DESIGN.md](DESIGN.md#sign-in).
 
 Checks CI runs: `npm run lint`, `npm test` and `npm run build`.
 
@@ -29,4 +33,4 @@ docker run --rm -e STRIPE_API_KEY stripe/stripe-cli listen \
 ```
 
 The dashboard also needs `STRIPE_PUBLISHABLE_KEY` (`pk_test_...`) in `.env.local`.
-`npm run dev` and `npm start` listen on 127.0.0.1 only, because there is no login.
+`npm run dev` and `npm start` listen on 127.0.0.1 only, so only this machine can open them.

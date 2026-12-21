@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
+import { SignOutButton } from "./sign-out";
 
 const LINKS = [
   { href: "/", label: "Overview" },
@@ -23,12 +24,15 @@ function NavList({ pathname }: { pathname: string | null }) {
           <Link
             href={href}
             aria-current={pathname !== null && isCurrent(href, pathname) ? "page" : undefined}
-            className="flex min-h-12 items-center justify-center rounded-lg text-sm text-muted transition-colors duration-150 hover:text-text aria-[current=page]:font-semibold aria-[current=page]:text-primary md:min-h-11 md:justify-start md:px-3"
+            className="flex min-h-12 items-center justify-center rounded-lg text-xs text-muted transition-colors duration-150 hover:text-text aria-[current=page]:font-semibold aria-[current=page]:text-primary md:min-h-11 md:justify-start md:px-3 md:text-sm"
           >
             {label}
           </Link>
         </li>
       ))}
+      <li className="flex-1 md:mt-6 md:flex-none md:border-t md:border-border md:pt-3">
+        <SignOutButton />
+      </li>
     </ul>
   );
 }

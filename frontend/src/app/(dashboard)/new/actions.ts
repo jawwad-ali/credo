@@ -4,19 +4,23 @@ import { DEMO_CUSTOMER_ID } from "@/lib/account-ids";
 import { parseAmount } from "@/lib/amount";
 import { apiPost } from "@/lib/api";
 import { isPaymentId } from "@/lib/money-flow";
+import { hasSession } from "@/lib/session";
 import type { Payment } from "@/lib/types";
 
 export type Created =
   | { ok: true; paymentId: string; clientSecret: string; amountMinor: number }
-  | { ok: false; problem: string };
+  | { ok: false; problem: string; signedOut?: true };
 
-// Anyone who can reach the dashboard can call this directly (there is no login yet),
-// so nothing about the arguments is taken on trust.
+// A Server Action is a public endpoint: anyone can POST to it directly. So it asks for the
+// session itself and takes nothing about the arguments on trust.
 export async function createTestPayment(
   amount: string,
   reference: string,
   requestKey: string,
 ): Promise<Created> {
+  if (!(await hasSession())) {
+    return { ok: false, problem: "Your session has ended. Sign in again.", signedOut: true };
+  }
   if (typeof amount !== "string" || typeof reference !== "string" || !isPaymentId(requestKey)) {
     return { ok: false, problem: "That request was not understood. Reload the page." };
   }

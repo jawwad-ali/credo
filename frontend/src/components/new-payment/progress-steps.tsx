@@ -23,6 +23,7 @@ export function ProgressSteps({ paymentId }: { paymentId: string }) {
   const [progress, setProgress] = useState(NOT_STARTED);
   const [problem, setProblem] = useState<string | null>(null);
   const [gaveUp, setGaveUp] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
 
   useEffect(() => {
     let tries = 0;
@@ -33,6 +34,7 @@ export function ProgressSteps({ paymentId }: { paymentId: string }) {
     async function poll() {
       try {
         const response = await fetch(`/api/progress/${paymentId}`, { signal: controller.signal });
+        if (response.status === 401) return setSignedOut(true);
         const body = await response.json();
         setProblem(response.ok ? null : body.problem);
         if (response.ok) {
@@ -70,6 +72,15 @@ export function ProgressSteps({ paymentId }: { paymentId: string }) {
       </ol>
       {problem ? <Problem>{problem}</Problem> : null}
       {gaveUp ? <Problem>{stuck(progress)}</Problem> : null}
+      {signedOut ? (
+        <Problem>
+          Your session has ended.{" "}
+          <Link href={`/login?next=${encodeURIComponent(`/payments/${paymentId}`)}`} className="underline">
+            Sign in
+          </Link>{" "}
+          to see the rest.
+        </Problem>
+      ) : null}
       <Link
         href={`/payments/${paymentId}`}
         className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 hover:decoration-2"

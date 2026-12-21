@@ -1,9 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { createTestPayment, type Created } from "@/app/new/actions";
+import { createTestPayment, type Created } from "@/app/(dashboard)/new/actions";
 import { Problem } from "@/components/problem";
-import { BUTTON, FIELD } from "./styles";
+import { BUTTON, FIELD } from "@/components/form-styles";
 
 export type NewTestPayment = Extract<Created, { ok: true }>;
 
@@ -12,6 +13,7 @@ export function AmountForm({ onCreated }: { onCreated: (payment: NewTestPayment)
   const [reference, setReference] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [creating, startTransition] = useTransition();
+  const router = useRouter();
   // The same form sent twice keeps its key, so the API makes one payment, not two.
   const sent = useRef({ values: "", key: "" });
 
@@ -33,6 +35,7 @@ export function AmountForm({ onCreated }: { onCreated: (payment: NewTestPayment)
       try {
         const created = await createTestPayment(amount, reference, key);
         if (created.ok) onCreated(created);
+        else if (created.signedOut) router.push("/login?next=%2Fnew");
         else fail(created.problem);
       } catch {
         fail("The dashboard server did not answer. Try again.");

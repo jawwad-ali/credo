@@ -114,7 +114,44 @@ database says so, and a step that does not arrive says which process to check.
 The card form is Stripe's Payment Element with the publishable test key, so the card number
 never touches our servers. It is given our colour tokens and Poppins.
 
+## Sign in
+
+One password, one account. The screen is just the name, a password field and a button, in the
+same colours and Poppins, and works on a phone. A wrong password says how many tries are left;
+five wrong ones lock sign-in for 15 minutes.
+
+How it is built, so it can be explained:
+
+- The password is never stored, only a scrypt hash of it (`DASHBOARD_PASSWORD_HASH`, made by
+  `npm run set-password`, which asks twice and shows nothing). Anything under 16 characters is
+  refused.
+- A correct password gives an encrypted, signed cookie (iron-session, secret `SESSION_PASSWORD`)
+  that lasts 8 hours. It is `HttpOnly`, `Secure`, `SameSite=Lax` and uses the `__Host-` name, so
+  scripts cannot read it and other sites cannot set it. Browsers accept `Secure` cookies on
+  `localhost`, so it works in development too.
+- It is checked in three places, because each can be reached on its own: the proxy (every page
+  and route), `lib/api.ts` (the one place the API key is used) and each Server Action and route
+  handler. Server Actions are public endpoints, so they must not trust the proxy.
+- Not set up means closed: without both settings nobody can sign in, and the sign-in screen says
+  what is missing.
+- `?next=` only accepts paths on this site, after normalising them (`//evil.com`, `/\evil.com`,
+  `/.//evil.com` all land on the overview).
+- A session that ends while a form is open sends you to sign in and back; the progress steps say
+  so instead of polling forever.
+
+Limits, stated plainly:
+
+- One shared password: no users, roles, password reset or second factor.
+- A stolen cookie works until it expires (8 hours). Changing `SESSION_PASSWORD` signs everybody
+  out at once.
+- The lock is for the whole account, so someone who can reach the page can keep the operator
+  locked out. The lock lives in the memory of one server, so it resets on restart and would not
+  be shared between several copies.
+- No Content-Security-Policy for scripts yet (Stripe's card form needs allowances of its own).
+  Every response does carry `nosniff`, a referrer policy, `frame-ancestors 'none'` and a
+  permissions policy. HSTS belongs where HTTPS ends (CloudFront).
+
 ## Open before release
 
-- **No login.** Whoever can open the dashboard can see everything and create test payments.
-  The dev and start scripts listen on this machine only (127.0.0.1) until it has one.
+- Served only over HTTP on 127.0.0.1 until the AWS deploy puts it behind HTTPS.
+- The limits above.

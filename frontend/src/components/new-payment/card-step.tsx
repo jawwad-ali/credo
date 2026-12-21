@@ -5,7 +5,7 @@ import type { Stripe } from "@stripe/stripe-js";
 import { useState, type FormEvent } from "react";
 import { Problem } from "@/components/problem";
 import { formatMoney } from "@/lib/money";
-import { BUTTON } from "./styles";
+import { BUTTON } from "@/components/form-styles";
 import { useAppearance } from "./use-appearance";
 
 type CardFormProps = { amountMinor: number; onPaid: () => void };
