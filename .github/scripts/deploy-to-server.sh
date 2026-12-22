@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
-# deploy-to-server.sh <commit-sha>: tell the running Credo server to deploy that
-# image, wait for the result, and fail if the deploy failed.
-# The server exists only during work sessions, so "no server" is not an error.
+# deploy-to-server.sh <commit-sha>: tell the running Credo servers to deploy that
+# commit's images, wait for each result, and fail if a deploy failed.
+# The app server goes first (it runs the migrations, and the dashboard calls it);
+# if it fails, the web server is left as it is.
+# The servers exist only during work sessions, so "no server" is not an error.
 # Needs AWS credentials and AWS_REGION.
 set -euo pipefail
 
 TAG="${1:?usage: deploy-to-server.sh <commit-sha>}"
 : "${AWS_REGION:?}"
 
-ids="$(aws ec2 describe-instances \
-  --filters Name=tag:Name,Values=credo-app Name=instance-state-name,Values=pending,running \
-  --query 'Reservations[].Instances[].InstanceId' --output text)"
-if [ -z "$ids" ]; then
-  echo "::notice::No Credo server is running, so nothing was deployed. The image is in ECR."
-  exit 0
-fi
-
 errors="$(mktemp)"
 failed=0
-for id in $ids; do
+
+# running_ids <Name tag>
+running_ids() {
+  aws ec2 describe-instances \
+    --filters "Name=tag:Name,Values=$1" Name=instance-state-name,Values=pending,running \
+    --query 'Reservations[].Instances[].InstanceId' --output text
+}
+
+# deploy_to <instance id>: sets failed=1 when that server did not take the new version.
+deploy_to() {
+  local id=$1 command_id="" status unreadable result
   echo "Deploying $TAG to $id"
-  command_id=""
   # A server that has only just started is not registered with SSM yet.
   for _ in $(seq 1 20); do
     if command_id="$(aws ssm send-command --document-name credo-deploy \
@@ -39,7 +42,7 @@ for id in $ids; do
   if [ -z "$command_id" ]; then
     echo "::error::$id never became ready for commands"
     failed=1
-    continue
+    return
   fi
 
   status=Pending
@@ -69,5 +72,24 @@ for id in $ids; do
     echo "::error::Deploy on $id ended as $status"
     failed=1
   fi
+}
+
+found=no
+for name in credo-app credo-web; do
+  ids="$(running_ids "$name")"
+  if [ -z "$ids" ]; then
+    echo "::notice::No $name server is running. Its image is in ECR."
+    continue
+  fi
+  found=yes
+  for id in $ids; do
+    deploy_to "$id"
+  done
+  if [ "$failed" != 0 ]; then
+    break
+  fi
 done
+if [ "$found" = no ]; then
+  echo "::notice::No Credo server is running, so nothing was deployed."
+fi
 exit "$failed"

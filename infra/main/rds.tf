@@ -1,28 +1,17 @@
 # ---------------------------------------------------------------------------
-# Database: RDS PostgreSQL. Private: reachable only from the app's security group.
+# Database: RDS PostgreSQL, in subnets with no route out of the VPC. Reachable only
+# from the app server's security group.
 # Test session: created, used, then destroyed (see docs/deploy.md).
 # ---------------------------------------------------------------------------
 
 resource "aws_db_subnet_group" "credo" {
-  name       = "credo-db"
-  subnet_ids = data.aws_subnets.default.ids
-}
-
-resource "aws_security_group" "db" {
-  name        = "credo-db"
-  description = "Postgres: only from the Credo app server"
-  vpc_id      = data.aws_vpc.default.id
-
-  ingress {
-    description     = "Postgres from the app server only"
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.app.id]
-  }
+  name       = "credo-private"
+  subnet_ids = [aws_subnet.this["db_a"].id, aws_subnet.this["db_b"].id]
 }
 
 resource "aws_db_instance" "credo" {
+  count = var.run_servers ? 1 : 0
+
   identifier        = "credo-db"
   engine            = "postgres"
   engine_version    = "16"
@@ -55,5 +44,5 @@ resource "aws_db_instance" "credo" {
 
 output "db_endpoint" {
   description = "Private endpoint. Only the app server can reach it."
-  value       = aws_db_instance.credo.address
+  value       = var.run_servers ? aws_db_instance.credo[0].address : null
 }

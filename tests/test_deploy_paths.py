@@ -67,3 +67,16 @@ def test_docs_and_tests_do_not_deploy_but_new_folders_do() -> None:
     assert not _is_skipped("app/payments/postings.py")
     assert not _is_skipped("a_new_service/main.py")
     assert not _is_skipped("app/templates/receipt.md")  # "*.md" is the top folder only
+
+
+def test_nothing_in_the_dashboard_image_is_skipped() -> None:
+    """Its Dockerfile copies the whole folder, so only its notes may be on the skip list."""
+    folder = _ROOT / "frontend"
+    ignored = {"node_modules", ".next"}
+    sources = [folder / name for name in ("Dockerfile", ".dockerignore", "package-lock.json")]
+    sources += [path for path in (folder / "src").rglob("*") if path.is_file()]
+    assert len(sources) > 10 and not ignored & {part for p in sources for part in p.parts}
+
+    names = [path.relative_to(_ROOT).as_posix() for path in sources]
+    assert [name for name in names if _is_skipped(name)] == []
+    assert _is_skipped("frontend/DESIGN.md")

@@ -9,6 +9,7 @@ locals {
 # Container registry
 # ---------------------------------------------------------------------------
 
+# One repository per tier, so each server can be limited to its own image.
 resource "aws_ecr_repository" "credo" {
   name                 = "credo"
   image_tag_mutability = "IMMUTABLE"
@@ -24,6 +25,50 @@ resource "aws_ecr_repository" "credo" {
 
 resource "aws_ecr_lifecycle_policy" "credo" {
   repository = aws_ecr_repository.credo.name
+
+  policy = jsonencode({
+    rules = [
+      {
+        rulePriority = 1
+        description  = "Remove untagged images after 1 day (build leftovers)"
+        selection = {
+          tagStatus   = "untagged"
+          countType   = "sinceImagePushed"
+          countUnit   = "days"
+          countNumber = 1
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 2
+        description  = "Keep only the 10 most recent tagged images"
+        selection = {
+          tagStatus      = "tagged"
+          tagPatternList = ["*"]
+          countType      = "imageCountMoreThan"
+          countNumber    = 10
+        }
+        action = { type = "expire" }
+      },
+    ]
+  })
+}
+
+resource "aws_ecr_repository" "web" {
+  name                 = "credo-web"
+  image_tag_mutability = "IMMUTABLE"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+
+  encryption_configuration {
+    encryption_type = "AES256"
+  }
+}
+
+resource "aws_ecr_lifecycle_policy" "web" {
+  repository = aws_ecr_repository.web.name
 
   policy = jsonencode({
     rules = [
@@ -102,7 +147,7 @@ data "aws_iam_policy_document" "github_ecr_push" {
   }
 
   statement {
-    sid    = "EcrPushCredo"
+    sid    = "EcrPushBothImages"
     effect = "Allow"
     actions = [
       "ecr:BatchCheckLayerAvailability",
@@ -113,7 +158,7 @@ data "aws_iam_policy_document" "github_ecr_push" {
       "ecr:CompleteLayerUpload",
       "ecr:PutImage",
     ]
-    resources = [aws_ecr_repository.credo.arn]
+    resources = [aws_ecr_repository.credo.arn, aws_ecr_repository.web.arn]
   }
 }
 
@@ -123,7 +168,7 @@ resource "aws_iam_role_policy" "github_ecr_push" {
   policy = data.aws_iam_policy_document.github_ecr_push.json
 }
 
-# The only thing GitHub may run on the server: "deploy this commit". Not the
+# The only thing GitHub may run on a server: "deploy this commit". Not the
 # general AWS-RunShellScript document, so it cannot send arbitrary commands.
 resource "aws_ssm_document" "deploy" {
   name            = "credo-deploy"
@@ -132,7 +177,7 @@ resource "aws_ssm_document" "deploy" {
 
   content = jsonencode({
     schemaVersion = "2.2"
-    description   = "Deploy one Credo image on the app server."
+    description   = "Deploy one Credo image on a Credo server."
     parameters = {
       tag = {
         type        = "String"
@@ -158,7 +203,7 @@ resource "aws_ssm_document" "deploy" {
 
 data "aws_iam_policy_document" "github_deploy_to_server" {
   statement {
-    sid       = "FindTheServer"
+    sid       = "FindTheServers"
     effect    = "Allow"
     actions   = ["ec2:DescribeInstances"] # AWS cannot narrow this to one instance
     resources = ["*"]
@@ -173,7 +218,7 @@ data "aws_iam_policy_document" "github_deploy_to_server" {
   }
 
   statement {
-    sid       = "OnlyToTheCredoServer"
+    sid       = "OnlyToTheCredoServers"
     effect    = "Allow"
     actions   = ["ssm:SendCommand"]
     resources = ["arn:aws:ec2:${var.region}:${local.account_id}:instance/*"]
@@ -181,7 +226,7 @@ data "aws_iam_policy_document" "github_deploy_to_server" {
     condition {
       test     = "StringEquals"
       variable = "ssm:resourceTag/Name"
-      values   = ["credo-app"]
+      values   = ["credo-app", "credo-web"]
     }
   }
 
@@ -200,7 +245,8 @@ resource "aws_iam_role_policy" "github_deploy_to_server" {
 }
 
 # ---------------------------------------------------------------------------
-# EC2 server access (pull image, read /credo secrets, write logs, SSM login)
+# What each server may do. One role per tier: the dashboard server cannot read the
+# Stripe key or the database password, and the API server cannot read the dashboard's.
 # ---------------------------------------------------------------------------
 
 data "aws_iam_policy_document" "ec2_trust" {
@@ -215,13 +261,33 @@ data "aws_iam_policy_document" "ec2_trust" {
   }
 }
 
-resource "aws_iam_role" "ec2_app" {
-  name               = "credo-ec2-app"
-  description        = "Credo EC2 server: pull image, read /credo secrets, write logs"
-  assume_role_policy = data.aws_iam_policy_document.ec2_trust.json
+locals {
+  parameter_arn = "arn:aws:ssm:${var.region}:${local.account_id}:parameter"
+
+  # The only SSM parameters each server reads (see server/credo-deploy.sh).
+  app_parameters = [
+    for name in ["stripe_secret_key", "stripe_webhook_secret", "api_key_hash"] :
+    "${local.parameter_arn}/credo/${name}"
+  ]
+  web_parameters = [
+    for name in ["api_key", "dashboard_password_hash", "session_password", "stripe_publishable_key"] :
+    "${local.parameter_arn}/credo/web/${name}"
+  ]
+
+  parameter_actions = [
+    "ssm:GetParameter",
+    "ssm:GetParameters",
+    "ssm:GetParametersByPath",
+    "ssm:GetParameterHistory",
+  ]
 }
 
-data "aws_iam_policy_document" "ec2_server" {
+data "aws_iam_policy_document" "ec2_common" {
+  for_each = {
+    app = { repository = aws_ecr_repository.credo.arn, log_group = "/credo/app", parameters = local.app_parameters }
+    web = { repository = aws_ecr_repository.web.arn, log_group = "/credo/web", parameters = local.web_parameters }
+  }
+
   statement {
     sid       = "EcrLogin"
     effect    = "Allow"
@@ -230,38 +296,34 @@ data "aws_iam_policy_document" "ec2_server" {
   }
 
   statement {
-    sid    = "EcrPullCredo"
+    sid    = "PullOwnImage"
     effect = "Allow"
     actions = [
       "ecr:BatchCheckLayerAvailability",
       "ecr:BatchGetImage",
       "ecr:GetDownloadUrlForLayer",
     ]
-    resources = [aws_ecr_repository.credo.arn]
+    resources = [each.value.repository]
   }
 
   statement {
-    sid    = "ReadCredoSecrets"
-    effect = "Allow"
-    actions = [
-      "ssm:GetParameter",
-      "ssm:GetParameters",
-      "ssm:GetParametersByPath",
-    ]
-    resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter/credo/*"]
-  }
-
-  # The database password: RDS creates and rotates it in Secrets Manager, in a
-  # secret whose name starts with "rds!db-". Read only, and only those secrets.
-  statement {
-    sid       = "ReadRdsManagedPassword"
+    sid       = "ReadOwnSecrets"
     effect    = "Allow"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = ["arn:aws:secretsmanager:${var.region}:${local.account_id}:secret:rds!db-*"]
+    actions   = local.parameter_actions
+    resources = each.value.parameters
+  }
+
+  # AWS's own SSM policy (attached below for Session Manager) allows reading EVERY
+  # parameter. A deny wins over any allow, so this is what keeps the tiers apart.
+  statement {
+    sid           = "ReadNoOtherSecrets"
+    effect        = "Deny"
+    actions       = local.parameter_actions
+    not_resources = each.value.parameters
   }
 
   statement {
-    sid    = "CredoLogs"
+    sid    = "WriteOwnLogs"
     effect = "Allow"
     actions = [
       "logs:CreateLogGroup",
@@ -269,14 +331,33 @@ data "aws_iam_policy_document" "ec2_server" {
       "logs:PutLogEvents",
       "logs:DescribeLogStreams",
     ]
-    resources = ["arn:aws:logs:${var.region}:${local.account_id}:log-group:/credo/*"]
+    resources = ["arn:aws:logs:${var.region}:${local.account_id}:log-group:${each.value.log_group}:*"]
   }
+}
+
+# The database password: RDS creates and rotates it in Secrets Manager, in a secret
+# whose name starts with "rds!db-". Read only, only those secrets, only the API server.
+data "aws_iam_policy_document" "ec2_app" {
+  source_policy_documents = [data.aws_iam_policy_document.ec2_common["app"].json]
+
+  statement {
+    sid       = "ReadRdsManagedPassword"
+    effect    = "Allow"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["arn:aws:secretsmanager:${var.region}:${local.account_id}:secret:rds!db-*"]
+  }
+}
+
+resource "aws_iam_role" "ec2_app" {
+  name               = "credo-ec2-app"
+  description        = "Credo API server: pull its image, read its secrets, write logs"
+  assume_role_policy = data.aws_iam_policy_document.ec2_trust.json
 }
 
 resource "aws_iam_role_policy" "ec2_server" {
   name   = "credo-server"
   role   = aws_iam_role.ec2_app.id
-  policy = data.aws_iam_policy_document.ec2_server.json
+  policy = data.aws_iam_policy_document.ec2_app.json
 }
 
 resource "aws_iam_role_policy_attachment" "ec2_ssm" {
@@ -287,6 +368,28 @@ resource "aws_iam_role_policy_attachment" "ec2_ssm" {
 resource "aws_iam_instance_profile" "ec2_app" {
   name = "credo-ec2-app"
   role = aws_iam_role.ec2_app.name
+}
+
+resource "aws_iam_role" "ec2_web" {
+  name               = "credo-ec2-web"
+  description        = "Credo dashboard server: pull its image, read its secrets, write logs"
+  assume_role_policy = data.aws_iam_policy_document.ec2_trust.json
+}
+
+resource "aws_iam_role_policy" "ec2_web" {
+  name   = "credo-server"
+  role   = aws_iam_role.ec2_web.id
+  policy = data.aws_iam_policy_document.ec2_common["web"].json
+}
+
+resource "aws_iam_role_policy_attachment" "ec2_web_ssm" {
+  role       = aws_iam_role.ec2_web.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "ec2_web" {
+  name = "credo-ec2-web"
+  role = aws_iam_role.ec2_web.name
 }
 
 # ---------------------------------------------------------------------------

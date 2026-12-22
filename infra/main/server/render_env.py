@@ -1,11 +1,14 @@
-"""Build the server's .env file from AWS secrets. Runs on the EC2 server (Python 3.9+).
+"""Build a server's .env file from AWS secrets. Runs on the EC2 servers (Python 3.9+).
+
+Usage: render_env.py [app|web]   (default: app)
 
 Inputs arrive in environment variables, never as command-line arguments, because
 anyone on the machine can read a process's arguments:
 
-  DB_SECRET_JSON    SecretString of the RDS-managed secret: {"username", "password"}
   SSM_PARAMS_JSON   output of `aws ssm get-parameters --with-decryption --output json`
-  DB_HOST, DB_NAME, AWS_REGION, CREDO_IMAGE, LOG_GROUP   non-secret settings
+  AWS_REGION, CREDO_IMAGE, LOG_GROUP   non-secret settings
+  app only:  DB_SECRET_JSON (SecretString of the RDS-managed secret), DB_HOST, DB_NAME
+  web only:  APP_ORIGIN (the app server's private address)
 
 Prints the .env file to stdout. Exits with an error, and writes nothing, when a
 required secret is missing or looks wrong. A live Stripe key is refused outright.
@@ -20,6 +23,8 @@ import sys
 from urllib.parse import quote
 
 REQUIRED_PARAMS = ("stripe_secret_key", "api_key_hash")
+WEB_PARAMS = ("api_key", "dashboard_password_hash", "session_password", "stripe_publishable_key")
+HASH_FORMAT = r"scrypt:\d+:\d+:\d+:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+"
 
 
 def fail(message: str) -> None:
@@ -76,8 +81,38 @@ def build_env(environ: dict[str, str]) -> dict[str, str]:
     }
 
 
+def build_web_env(environ: dict[str, str]) -> dict[str, str]:
+    """The web server's settings. It gets no database or Stripe secret key."""
+    params = read_params(environ["SSM_PARAMS_JSON"])
+    missing = [name for name in WEB_PARAMS if not params.get(name)]
+    if missing:
+        fail(f"missing SSM parameters under /credo/web/: {', '.join(missing)}")
+    if not params["stripe_publishable_key"].startswith("pk_test_"):
+        fail("/credo/web/stripe_publishable_key is not a TEST key (pk_test_...); refusing")
+    if not re.fullmatch(HASH_FORMAT, params["dashboard_password_hash"]):
+        fail("/credo/web/dashboard_password_hash is not a hash from `npm run set-password`")
+    if len(params["session_password"]) < 32:
+        fail("/credo/web/session_password must be at least 32 characters")
+
+    return {
+        "CREDO_IMAGE": environ["CREDO_IMAGE"],
+        "AWS_REGION": environ["AWS_REGION"],
+        "LOG_GROUP": environ["LOG_GROUP"],
+        "APP_ORIGIN": environ["APP_ORIGIN"],
+        "CREDO_API_URL": environ["APP_ORIGIN"],
+        "CREDO_API_KEY": params["api_key"],
+        "STRIPE_PUBLISHABLE_KEY": params["stripe_publishable_key"],
+        "DASHBOARD_PASSWORD_HASH": params["dashboard_password_hash"],
+        "SESSION_PASSWORD": params["session_password"],
+    }
+
+
 def main() -> None:
-    values = build_env(dict(os.environ))
+    role = sys.argv[1] if len(sys.argv) > 1 else "app"
+    builders = {"app": build_env, "web": build_web_env}
+    if role not in builders:
+        fail(f"unknown role {role!r}: use app or web")
+    values = builders[role](dict(os.environ))
     lines = []
     for key, value in values.items():
         # Single quotes tell Compose to take the value literally (no ${...} expansion).

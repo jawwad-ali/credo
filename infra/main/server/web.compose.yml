@@ -1,0 +1,43 @@
+# The web tier, on its own server: the dashboard and the one public door.
+# Values in ${...} come from /opt/credo/.env, which credo-deploy writes from SSM on every
+# deploy. That file is root-only and never leaves the server.
+name: credo
+
+x-logging: &logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION}
+    awslogs-group: ${LOG_GROUP}
+    tag: "{{.Name}}"
+
+services:
+  # The Next.js dashboard. No published port: only nginx talks to it.
+  web:
+    image: ${CREDO_IMAGE}
+    env_file: [.env]
+    init: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    logging: *logging
+    restart: unless-stopped
+    mem_limit: 512m
+
+  # Takes CloudFront's requests. Gets the app tier's address and no secrets.
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN}
+    volumes:
+      # A template: the image fills in ${APP_ORIGIN} when the container starts.
+      - ./nginx.conf:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+    mem_limit: 64m

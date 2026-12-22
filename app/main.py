@@ -39,11 +39,18 @@ def create_app() -> FastAPI:
     # Configure logging at construction time so even startup logs are JSON.
     configure_logging(settings.log_level)
 
+    # The interactive docs describe every endpoint to anyone who asks. Handy on a laptop,
+    # a map for an attacker on a server, so production serves neither them nor the schema.
+    public_docs = settings.app_env != "production"
+
     app = FastAPI(
         title="Credo",
         version="0.1.0",
         description="Production-grade payments API with a double-entry ledger.",
         lifespan=lifespan,
+        docs_url="/docs" if public_docs else None,
+        redoc_url="/redoc" if public_docs else None,
+        openapi_url="/openapi.json" if public_docs else None,
     )
 
     app.add_middleware(CorrelationIdMiddleware)

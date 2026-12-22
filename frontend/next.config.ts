@@ -12,6 +12,12 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The container image ships only the files the server needs. `next start` on a laptop wants
+  // the normal build, so the Dockerfile asks for this.
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
+  // No page resizes images, so the image library stays out of the container.
+  images: { unoptimized: true },
+  outputFileTracingExcludes: { "*": ["node_modules/sharp/**", "node_modules/@img/**"] },
   poweredByHeader: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

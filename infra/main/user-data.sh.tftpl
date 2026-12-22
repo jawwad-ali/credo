@@ -1,5 +1,5 @@
 #!/bin/bash
-# First boot of the Credo server: runs once, as root. Terraform fills in the
+# First boot of a Credo server (web or app): runs once, as root. Terraform fills in the
 # placeholders. Installs Docker and Compose, writes the stack files, then deploys.
 # Its output is in /var/log/cloud-init-output.log on the server.
 set -euo pipefail
@@ -20,20 +20,15 @@ systemctl enable --now docker
 COMPOSE_URL="https://github.com/docker/compose/releases/download/${compose_version}/docker-compose-linux-x86_64"
 PLUGINS=/usr/local/lib/docker/cli-plugins
 mkdir -p "$PLUGINS"
-curl -fsSL -o "$PLUGINS/docker-compose" "$COMPOSE_URL"
-EXPECTED="$(curl -fsSL "$COMPOSE_URL.sha256" | cut -d' ' -f1)"
+curl -fsSL --retry 5 -o "$PLUGINS/docker-compose" "$COMPOSE_URL"
+EXPECTED="$(curl -fsSL --retry 5 "$COMPOSE_URL.sha256" | cut -d' ' -f1)"
 echo "$EXPECTED  $PLUGINS/docker-compose" | sha256sum -c -
 chmod 755 "$PLUGINS/docker-compose"
 
 # Non-secret settings from Terraform. Secrets are read by credo-deploy at deploy time.
 mkdir -p /etc/credo /opt/credo
 cat >/etc/credo/instance.conf <<'CREDO_CONF'
-AWS_REGION=${region}
-REGISTRY=${registry}
-DB_HOST=${db_host}
-DB_NAME=${db_name}
-DB_SECRET_ARN=${db_secret_arn}
-LOG_GROUP=${log_group}
+${instance_conf}
 CREDO_CONF
 
 # The stack files (kept in infra/main/server/ in the repo).
