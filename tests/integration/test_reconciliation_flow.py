@@ -1,10 +1,11 @@
 """Integration tests for ReconciliationService: real Postgres, faked Stripe list."""
 
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.accounts.constants import DEMO_CUSTOMER_ACCOUNT_ID, DEMO_MERCHANT_ACCOUNT_ID
 from app.ledger.service import LedgerService
@@ -125,3 +126,29 @@ async def test_stripe_failure_keeps_the_previous_result(session: AsyncSession) -
 
     [found] = await _stored(session)
     assert found.kind is BreakKind.missing_in_ledger
+
+
+async def test_two_runs_at_once_store_each_break_once(
+    session: AsyncSession, db_engine: AsyncEngine
+) -> None:
+    # A scheduler may start the same run twice. The barrier makes both go on together.
+    together = asyncio.Barrier(2)
+
+    class _Overlapping(_FakeStripe):
+        async def list_payment_intents(
+            self, *, created_from: datetime, created_to: datetime
+        ) -> list[PaymentIntentSummary]:
+            await together.wait()
+            return await super().list_payment_intents(
+                created_from=created_from, created_to=created_to
+            )
+
+    factory = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    async def run() -> None:
+        async with factory() as own:
+            await ReconciliationService(own, _Overlapping(_intent("pi_unknown"))).run(_DAY)
+
+    await asyncio.gather(run(), run())
+
+    assert len(await _stored(session)) == 1

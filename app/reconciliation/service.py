@@ -15,7 +15,7 @@ import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # Not used by name: payments and ledger_entries have foreign keys to accounts, so
@@ -29,6 +29,8 @@ from app.reconciliation.compare import LedgerRecord, ProviderRecord, find_breaks
 from app.reconciliation.models import ReconciliationBreak
 
 _MIDNIGHT_MARGIN = timedelta(hours=1)
+# First half of the advisory lock's name; the day is the second half.
+_LOCK_SPACE = 724_100
 
 
 class IntentLister(Protocol):
@@ -78,6 +80,11 @@ class ReconciliationService:
             )
             for found in find_breaks(ours, theirs)
         ]
+        # One writer per day at a time, until the commit. Two runs at once would each
+        # miss the rows the other was adding, and store every break twice.
+        await self._session.execute(
+            select(func.pg_advisory_xact_lock(_LOCK_SPACE, run_date.toordinal()))
+        )
         # Delete and insert commit together, so a reader never sees a half result.
         await self._session.execute(
             delete(ReconciliationBreak).where(ReconciliationBreak.run_date == run_date)
