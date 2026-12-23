@@ -72,7 +72,7 @@ class RefundService:
         left = payment.amount_minor - held
         amount = left if amount_minor is None else amount_minor
         if left <= 0 or amount > left:
-            raise RefundTooLargeError(max(left, 0))
+            raise RefundTooLargeError(max(left, 0), payment.currency)
 
         refund = _new_refund(refund_id, payment, amount, payment.currency)
         self._session.add(refund)

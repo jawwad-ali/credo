@@ -14,8 +14,11 @@ class PaymentNotRefundableError(Exception):
 
 
 class RefundTooLargeError(Exception):
-    def __init__(self, left_minor: int) -> None:
-        super().__init__(f"Only {left_minor} (minor units) of this payment can still be refunded")
+    def __init__(self, left_minor: int, currency: str) -> None:
+        # People read this, so it is not written in cents. Two places holds for USD,
+        # the only currency accepted; others have none or three.
+        left = f"{left_minor // 100:,}.{left_minor % 100:02d} {currency}"
+        super().__init__(f"Only {left} of this payment can still be refunded")
 
 
 class RefundBeforePaymentError(Exception):

@@ -194,7 +194,7 @@ async def test_money_held_by_an_unconfirmed_refund_cannot_be_refunded_again(
     too_much = await _refund(api_client, payment_id, 2_000)
 
     assert too_much.status_code == 422
-    assert "1000" in too_much.json()["detail"]
+    assert "Only 10.00 USD" in too_much.json()["detail"]
     assert (await _refund(api_client, payment_id, 1_000)).status_code == 201
 
 
