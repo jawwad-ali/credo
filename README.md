@@ -30,17 +30,16 @@ what Stripe says.
 ## How a payment travels
 
 ```mermaid
-flowchart LR
-  Client -->|Idempotency-Key| API[FastAPI]
-  API -->|create payment| Stripe
-  Stripe -->|signed webhook| API
-  API -->|status + event, one transaction| DB[(PostgreSQL)]
+flowchart TB
+  Client -->|request with an Idempotency-Key| API[FastAPI]
+  API <-->|create payment, signed webhook| Stripe
+  API -->|status and event, saved together| DB[(PostgreSQL)]
   DB --> Relay[outbox relay] --> Kafka
-  Kafka --> Ledger[ledger worker] --> DB
+  Kafka --> Ledger[ledger worker] -->|ledger entries| DB
   Kafka --> Notify[notification service]
   Stripe -->|its fee, a little later| Fee[fee-sync worker] --> DB
-  Daily[daily reconciliation] --> DB
-  Daily --> Stripe
+  Stripe --> Daily[daily reconciliation]
+  DB --> Daily
 ```
 
 ## Where a $15.00 payment goes
