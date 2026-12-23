@@ -113,6 +113,9 @@ jobs:
           context: .
           target: runtime
           push: true
+          # Lambda runs this image too and refuses the extra manifests these add.
+          provenance: false
+          sbom: false
           # Tags are immutable in ECR, so each image is named after its commit.
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
 
@@ -158,3 +161,8 @@ jobs:
       - name: Deploy this commit
         if: steps.newest.outputs.yes == 'true'
         run: bash .github/scripts/deploy-to-server.sh "$GITHUB_SHA"
+
+      # After the servers: by now the app server has run any new migrations.
+      - name: Point reconciliation at this commit
+        if: steps.newest.outputs.yes == 'true'
+        run: bash .github/scripts/deploy-reconciliation.sh "$GITHUB_SHA"

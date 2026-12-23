@@ -53,3 +53,9 @@ variable "budget_alert_email" {
   type        = string
   sensitive   = true
 }
+
+variable "reconciliation_schedule" {
+  description = "When the ledger is checked, in UTC. 02:00 gives the day's late payments time to arrive."
+  type        = string
+  default     = "cron(0 2 * * ? *)"
+}

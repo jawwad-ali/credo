@@ -48,7 +48,7 @@ async def test_manually_altered_amount_is_recorded(
     await session.commit()
     settings = Settings(database_url=postgres_url)
 
-    assert await run_job(settings, _DAY, _FakeStripe()) == 0  # clean before tampering
+    assert await run_job(settings, _DAY, _FakeStripe()) == []  # clean before tampering
 
     # Someone edits the ledger by hand, behind the application's back.
     await session.execute(
@@ -56,7 +56,7 @@ async def test_manually_altered_amount_is_recorded(
     )
     await session.commit()
 
-    assert await run_job(settings, _DAY, _FakeStripe()) == 1
+    assert len(await run_job(settings, _DAY, _FakeStripe())) == 1
     found = (await session.execute(select(ReconciliationBreak))).scalar_one()
     assert found.kind is BreakKind.amount_mismatch
     assert found.payment_id == payment.id

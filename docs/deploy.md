@@ -176,6 +176,10 @@ The GitHub role may send **only that document**, and **only to the instances nam
 server's output, and turns the job red if the deploy failed. An older run that finishes late
 is skipped if `main` has newer code, so it cannot put old code back.
 
+After the servers, `.github/scripts/deploy-reconciliation.sh` moves the reconciliation function to
+the same image; while no function exists it does nothing. The GitHub role may update **only that
+function**.
+
 **What starts a deploy.** Every change, except to files that cannot change the running system:
 docs, `tests/`, `perf/`, `infra/`, local Compose files and the like (the dashboard in `frontend/`
 does deploy) (the `paths-ignore` list in

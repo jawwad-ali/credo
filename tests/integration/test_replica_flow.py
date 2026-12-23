@@ -148,7 +148,7 @@ async def test_job_with_a_replica_finds_no_false_breaks(
     await _add_payment(primary)
     settings = Settings(database_url=cluster[0], database_replica_url=cluster[1])
 
-    assert await run_job(settings, _DAY, _FakeStripe()) == 0
+    assert await run_job(settings, _DAY, _FakeStripe()) == []
 
 
 @pytest.mark.parametrize(

@@ -20,13 +20,16 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.db.replica import report_session
 from app.payments.stripe_gateway import StripeGateway
+from app.reconciliation.models import ReconciliationBreak
 from app.reconciliation.service import IntentLister, ReconciliationService
 
 logger = logging.getLogger(__name__)
 
 
-async def run_job(settings: Settings, run_date: date, provider: IntentLister) -> int:
-    """Reconcile ``run_date``, log each break, and return how many there are."""
+async def run_job(
+    settings: Settings, run_date: date, provider: IntentLister
+) -> list[ReconciliationBreak]:
+    """Reconcile ``run_date``, log each break, and return them."""
     engine = create_async_engine(settings.database_url)
     try:
         async with (
@@ -49,7 +52,7 @@ async def run_job(settings: Settings, run_date: date, provider: IntentLister) ->
             },
         )
     logger.info("reconciliation_finished", extra={"run_date": run_date, "breaks": len(breaks)})
-    return len(breaks)
+    return breaks
 
 
 def main(argv: Sequence[str] | None = None) -> int:
