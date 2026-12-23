@@ -24,12 +24,22 @@ class WebhookVerificationError(Exception):
     """A Stripe webhook payload failed signature verification (unsigned or forged)."""
 
 
+# How long one call to Stripe may go unanswered, and how often it is tried again:
+# about 20 s at worst, so the API still answers before Nginx gives up at 30 s. The
+# library's own defaults (80 s, two retries) add up to four minutes. A retry carries
+# the same idempotency key, so it cannot do the work twice.
+_TIMEOUT_SECONDS = 10
+_RETRIES = 1
+stripe.default_http_client = stripe.RequestsClient(timeout=_TIMEOUT_SECONDS)
+stripe.max_network_retries = _RETRIES
+
+
 class PaymentProviderError(Exception):
     """A call to Stripe failed (network, rate limit, bad key, unknown id)."""
 
 
-class RefundRejectedError(Exception):
-    """Stripe refused a refund; asking again would get the same answer."""
+class ProviderRejectedError(Exception):
+    """Stripe looked at the request and said no. Sending it again will not help."""
 
 
 @dataclass(frozen=True)
@@ -110,8 +120,9 @@ class StripeGateway:
         metadata: dict[str, str],
     ) -> PaymentIntentResult:
         """Create a PaymentIntent. The `idempotency_key` makes retries safe at Stripe too."""
-        intent = await run_in_threadpool(
-            lambda: stripe.PaymentIntent.create(
+
+        def create() -> stripe.PaymentIntent:
+            return stripe.PaymentIntent.create(
                 amount=amount_minor,
                 currency=currency.lower(),
                 metadata=metadata,
@@ -119,7 +130,14 @@ class StripeGateway:
                 api_key=self._secret_key,
                 idempotency_key=idempotency_key,
             )
-        )
+
+        try:
+            intent = await run_in_threadpool(create)
+        except stripe.InvalidRequestError as exc:  # an amount below Stripe's minimum, say
+            raise ProviderRejectedError(exc.user_message or str(exc)) from exc
+        except stripe.StripeError as exc:
+            # No clear answer: the intent may or may not exist at Stripe.
+            raise PaymentProviderError(str(exc)) from exc
         return PaymentIntentResult(
             id=intent.id,
             client_secret=intent.client_secret,
@@ -149,7 +167,7 @@ class StripeGateway:
         try:
             return await run_in_threadpool(create)
         except stripe.InvalidRequestError as exc:
-            raise RefundRejectedError(exc.user_message or str(exc)) from exc
+            raise ProviderRejectedError(exc.user_message or str(exc)) from exc
         except stripe.StripeError as exc:
             # No clear answer: the refund may or may not exist at Stripe.
             raise PaymentProviderError(str(exc)) from exc

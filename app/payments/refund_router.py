@@ -27,7 +27,11 @@ from app.idempotency.service import IdempotencyService, build_fingerprint
 from app.payments.models import Payment, Refund
 from app.payments.refunds import RefundService, refund_id_for
 from app.payments.schemas import RefundRequest, RefundResponse
-from app.payments.stripe_gateway import PaymentGateway, RefundRejectedError, get_payment_gateway
+from app.payments.stripe_gateway import (
+    PaymentGateway,
+    ProviderRejectedError,
+    get_payment_gateway,
+)
 
 router = APIRouter(
     prefix="/payments",
@@ -112,7 +116,7 @@ async def refund_payment(
                 idempotency_key=f"refund-{refund.id}",
                 metadata={"payment_id": str(payment.id), "refund_id": str(refund.id)},
             )
-        except RefundRejectedError as exc:
+        except ProviderRejectedError as exc:
             body = {"detail": f"Stripe rejected the refund: {exc}"}
             await refunds.reject(refund, str(exc))
             await idem.complete(record, status=status.HTTP_422_UNPROCESSABLE_ENTITY, body=body)

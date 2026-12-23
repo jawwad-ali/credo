@@ -34,7 +34,7 @@ from app.idempotency.models import IdempotencyKey
 from app.ledger.service import LedgerService
 from app.outbox.models import OutboxEvent
 from app.payments.models import Payment, PaymentStatus, Refund, RefundStatus
-from app.payments.stripe_gateway import PaymentProviderError, RefundRejectedError
+from app.payments.stripe_gateway import PaymentProviderError, ProviderRejectedError
 from app.webhooks.models import WebhookEvent
 
 # Must match the webhook secret the test gateway is built with (see conftest).
@@ -252,7 +252,7 @@ async def test_when_stripe_says_no_the_money_is_free_again(
     api_client: AsyncClient, session: AsyncSession, gateway: Any
 ) -> None:
     payment_id, _ = await _paid(api_client, session)
-    gateway.refund_error = RefundRejectedError("Charge has already been refunded.")
+    gateway.refund_error = ProviderRejectedError("Charge has already been refunded.")
 
     refused = await _refund(api_client, payment_id, key="no")
     replayed = await _refund(api_client, payment_id, key="no")

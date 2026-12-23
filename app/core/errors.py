@@ -71,7 +71,7 @@ async def _handle_provider_error(_request: Request, exc: PaymentProviderError) -
     logger.warning("payment provider error", exc_info=exc)
     return _json_error(
         status.HTTP_502_BAD_GATEWAY,
-        "No answer from the payment provider; retry with the same Idempotency-Key",
+        "No answer from the payment provider; retry in a minute with the same Idempotency-Key",
     )
 
 

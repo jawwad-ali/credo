@@ -51,7 +51,11 @@ from app.payments.schemas import (
     PaymentResponse,
 )
 from app.payments.service import PaymentService, payment_id_for
-from app.payments.stripe_gateway import PaymentGateway, get_payment_gateway
+from app.payments.stripe_gateway import (
+    PaymentGateway,
+    ProviderRejectedError,
+    get_payment_gateway,
+)
 
 router = APIRouter(
     prefix="/payments",
@@ -121,7 +125,15 @@ async def create_payment(
             raise HTTPException(status.HTTP_409_CONFLICT, STILL_PROCESSING) from None
 
     # Step 2: Stripe, with no transaction open.
-    client_secret = await payments.open_intent(payment, idempotency_key=idempotency_key)
+    try:
+        client_secret = await payments.open_intent(payment, idempotency_key=idempotency_key)
+    except ProviderRejectedError as exc:
+        # A final answer, so it is stored: the same key gets the same refusal.
+        refusal = {"detail": f"Stripe rejected the payment: {exc}"}
+        payment.status = PaymentStatus.failed
+        await idem.complete(record, status=status.HTTP_422_UNPROCESSABLE_ENTITY, body=refusal)
+        await session.commit()
+        return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content=refusal)
 
     # Step 3: store the response under the key and commit.
     base = PaymentResponse.model_validate(payment)

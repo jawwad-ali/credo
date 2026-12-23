@@ -7,7 +7,8 @@ from fastapi.responses import JSONResponse
 from app.idempotency.models import IdempotencyKey
 
 # A key that has been in progress this long is assumed to belong to a dead attempt.
-# Longer than a normal Stripe call, so a live request is never resumed by mistake.
+# Longer than the slowest Stripe call (stripe_gateway.py), so a live request is
+# never resumed by mistake.
 RESUME_AFTER = timedelta(seconds=60)
 STILL_PROCESSING = "This request is still being processed; retry shortly with the same key"
 

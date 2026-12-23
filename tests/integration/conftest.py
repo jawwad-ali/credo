@@ -52,7 +52,8 @@ class _FakeStripeGateway(StripeGateway):
     """Test gateway: fakes PaymentIntent creation (no network) while keeping the
     real webhook signature verification (local crypto) inherited from StripeGateway."""
 
-    # Set by a test to make Stripe refuse a refund, or not answer at all.
+    # Set by a test to make Stripe refuse a request, or not answer at all.
+    intent_error: Exception | None = None
     refund_error: Exception | None = None
 
     async def create_payment_intent(
@@ -64,6 +65,8 @@ class _FakeStripeGateway(StripeGateway):
         metadata: dict[str, str],
     ) -> PaymentIntentResult:
         payment_id = metadata.get("payment_id", "unknown")
+        if self.intent_error is not None:
+            raise self.intent_error
         return PaymentIntentResult(
             id=f"pi_test_{payment_id}",
             client_secret=f"pi_test_{payment_id}_secret",
