@@ -54,6 +54,12 @@ The ledger is laid out as accountants write it, one such table per transaction:
                                  Platform Fees     $0.88
     Total           $15.00       Total            $15.00
 
+A refund gets a table of its own ("Refund to the customer": merchant debited, cash
+credited) under the capture; nothing above it changes. The split bar still shows how the
+payment was first divided, with one line under it for the amount returned. On the overview,
+merchants who owe the platform after refunds read "Owed by merchants", never a negative
+"Owed to merchants".
+
 ## Colour
 
 From the harmonies of `#DF04FF`; greys are tinted with the same hue. Body text is at least

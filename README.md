@@ -50,6 +50,28 @@ one payment at a time (a few per second), so very high volume
 would need Stripe's balance-transaction list instead; it looks back 7 days; a fee in a
 different currency from the payment is saved and logged but not booked (no FX here).
 
+## Refunds
+
+`POST /api/v1/payments/{id}/refund` with an `Idempotency-Key` header. Send
+`{"amount_minor": 500}` to return part of a payment, or no body to return all that is left.
+
+- The answer is `pending`. A Stripe webhook confirms it, and only then does the payment
+  become `partially_refunded` or `refunded` and the ledger get its entries: debit the
+  merchant, credit cash.
+- **The fees are not returned.** Stripe keeps its fee on a refund
+  ([Stripe support](https://support.stripe.com/questions/understanding-fees-for-refunded-payments))
+  and the platform keeps its own, so after a full refund of $100 the merchant owes $4.20.
+- The payment row is locked while the money is reserved, so two requests cannot refund the
+  same money.
+- A bank can turn a refund down after Stripe reported it as succeeded. The ledger then gets
+  the opposite entries and the money can be refunded again.
+- A refund made in the Stripe dashboard is picked up from its webhook.
+
+Limits: a merchant's balance can go below zero and nothing collects it (there are no
+payouts); an attempt Stripe never answered is not sent again after 23 hours, so its amount
+stays held until a webhook arrives or someone checks Stripe; reconciliation does not yet
+compare refunds with Stripe's.
+
 ## Engineering focus (what it demonstrates)
 
 - **Double-entry ledger** — immutable entries; `sum(debits) == sum(credits)` enforced and tested; money stored as integer minor units (never floats).
@@ -180,8 +202,8 @@ pytest                # tests
 
 Payments are USD only: the ledger does no currency exchange, so other currencies are refused.
 
-Not built yet: capture and refund endpoints. The tests fake
-Stripe; the payment flow has also been run by hand against Stripe test mode.
+Not built yet: a capture endpoint. The tests fake
+Stripe; the payment and refund flows have also been run against Stripe test mode.
 
 ## License
 

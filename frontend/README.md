@@ -29,7 +29,7 @@ docker run --rm -e STRIPE_API_KEY stripe/stripe-cli listen --print-secret   # pu
 docker compose up -d app relay ledger-worker fee-sync
 docker run --rm -e STRIPE_API_KEY stripe/stripe-cli listen \
   --forward-to http://host.docker.internal:8000/api/v1/webhooks/stripe \
-  --events payment_intent.succeeded,payment_intent.payment_failed
+  --events payment_intent.succeeded,payment_intent.payment_failed,refund.created,refund.updated,refund.failed,charge.refund.updated
 ```
 
 The dashboard also needs `STRIPE_PUBLISHABLE_KEY` (`pk_test_...`) in `.env.local`.

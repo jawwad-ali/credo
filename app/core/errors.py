@@ -13,7 +13,13 @@ from fastapi.responses import JSONResponse
 from app.accounts.exceptions import AccountBalanceNotFoundError
 from app.idempotency.exceptions import IdempotencyConflictError
 from app.ledger.exceptions import LedgerError
-from app.payments.stripe_gateway import WebhookVerificationError
+from app.payments.exceptions import (
+    PaymentNotFoundError,
+    PaymentNotRefundableError,
+    RefundBeforePaymentError,
+    RefundTooLargeError,
+)
+from app.payments.stripe_gateway import PaymentProviderError, WebhookVerificationError
 
 logger = logging.getLogger(__name__)
 
@@ -46,9 +52,37 @@ async def _handle_webhook_verification(
     return _json_error(status.HTTP_400_BAD_REQUEST, "Invalid Stripe webhook signature")
 
 
+async def _handle_payment_not_found(_request: Request, exc: PaymentNotFoundError) -> JSONResponse:
+    return _json_error(status.HTTP_404_NOT_FOUND, str(exc))
+
+
+async def _handle_refund_conflict(
+    _request: Request, exc: PaymentNotRefundableError | RefundBeforePaymentError
+) -> JSONResponse:
+    return _json_error(status.HTTP_409_CONFLICT, str(exc))
+
+
+async def _handle_refund_too_large(_request: Request, exc: RefundTooLargeError) -> JSONResponse:
+    return _json_error(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
+
+async def _handle_provider_error(_request: Request, exc: PaymentProviderError) -> JSONResponse:
+    # Stripe's own message can describe our account, so it is logged, not returned.
+    logger.warning("payment provider error", exc_info=exc)
+    return _json_error(
+        status.HTTP_502_BAD_GATEWAY,
+        "No answer from the payment provider; retry with the same Idempotency-Key",
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register domain-exception -> HTTP-response handlers on the app."""
     app.add_exception_handler(IdempotencyConflictError, _handle_idempotency_conflict)  # type: ignore[arg-type]
     app.add_exception_handler(AccountBalanceNotFoundError, _handle_balance_not_found)  # type: ignore[arg-type]
     app.add_exception_handler(LedgerError, _handle_ledger_error)  # type: ignore[arg-type]
     app.add_exception_handler(WebhookVerificationError, _handle_webhook_verification)  # type: ignore[arg-type]
+    app.add_exception_handler(PaymentNotFoundError, _handle_payment_not_found)  # type: ignore[arg-type]
+    app.add_exception_handler(PaymentNotRefundableError, _handle_refund_conflict)  # type: ignore[arg-type]
+    app.add_exception_handler(RefundBeforePaymentError, _handle_refund_conflict)  # type: ignore[arg-type]
+    app.add_exception_handler(RefundTooLargeError, _handle_refund_too_large)  # type: ignore[arg-type]
+    app.add_exception_handler(PaymentProviderError, _handle_provider_error)  # type: ignore[arg-type]

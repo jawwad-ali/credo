@@ -27,7 +27,7 @@ only when Stripe confirms via webhook.
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import require_api_key
 from app.db.session import get_db
-from app.idempotency.models import IdempotencyKey
+from app.idempotency.replay import RESUME_AFTER, STILL_PROCESSING, replay
 from app.idempotency.service import IdempotencyService, build_fingerprint
 from app.ledger.schemas import LedgerEntryResponse
 from app.ledger.service import LedgerService
@@ -63,16 +63,6 @@ DbSession = Annotated[AsyncSession, Depends(get_db)]
 Gateway = Annotated[PaymentGateway, Depends(get_payment_gateway)]
 
 
-# A key that has been in progress this long is assumed to belong to a dead attempt.
-# Longer than a normal Stripe call, so a live request is never resumed by mistake.
-RESUME_AFTER = timedelta(seconds=60)
-_STILL_PROCESSING = "This request is still being processed; retry shortly with the same key"
-
-
-def _replay(record: IdempotencyKey) -> JSONResponse:
-    return JSONResponse(status_code=record.response_status or 0, content=record.response_body)
-
-
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=CreatePaymentResponse)
 async def create_payment(
     payload: CreatePaymentRequest,
@@ -94,10 +84,10 @@ async def create_payment(
     if record is not None:
         idem.ensure_match(record, fingerprint)  # same key + different body -> 409
         if record.response_status is not None:
-            return _replay(record)  # finished before: replay, do not reprocess
+            return replay(record)  # finished before: replay, do not reprocess
         if datetime.now(tz=UTC) - record.created_at < RESUME_AFTER:
             # Probably still running in another request; do not call Stripe twice.
-            raise HTTPException(status.HTTP_409_CONFLICT, _STILL_PROCESSING)
+            raise HTTPException(status.HTTP_409_CONFLICT, STILL_PROCESSING)
         # Stale: an earlier attempt stopped part-way (e.g. the process died). Carry on
         # from step 2 below.
         payment = await session.get(Payment, payment_id)
@@ -127,8 +117,8 @@ async def create_payment(
                 raise  # not a duplicate-key race -> let it surface
             idem.ensure_match(winner, fingerprint)
             if winner.response_status is not None:
-                return _replay(winner)
-            raise HTTPException(status.HTTP_409_CONFLICT, _STILL_PROCESSING) from None
+                return replay(winner)
+            raise HTTPException(status.HTTP_409_CONFLICT, STILL_PROCESSING) from None
 
     # Step 2: Stripe, with no transaction open.
     client_secret = await payments.open_intent(payment, idempotency_key=idempotency_key)

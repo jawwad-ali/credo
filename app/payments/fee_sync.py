@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.accounts.service import BalanceService
 from app.ledger.models import LedgerEntry
 from app.ledger.service import LedgerService
-from app.payments.models import Payment, PaymentStatus, StripeFee
+from app.payments.models import MONEY_RECEIVED_STATUSES, Payment, StripeFee
 from app.payments.postings import build_stripe_fee_postings
 from app.payments.stripe_gateway import PaymentFee, PaymentProviderError
 
@@ -100,7 +100,8 @@ class FeeSync:
             select(Payment)
             .where(
                 Payment.created_at >= since,
-                Payment.status == PaymentStatus.succeeded,
+                # A payment refunded before its fee arrived still cost us that fee.
+                Payment.status.in_(MONEY_RECEIVED_STATUSES),
                 Payment.stripe_payment_intent_id.is_not(None),
                 captured,
                 ~exists().where(StripeFee.payment_id == Payment.id),

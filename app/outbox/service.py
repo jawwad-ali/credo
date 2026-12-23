@@ -24,7 +24,12 @@ class OutboxService:
         self._session = session
 
     async def record_payment_event(
-        self, payment: Payment, event_type: PaymentEventType
+        self,
+        payment: Payment,
+        event_type: PaymentEventType,
+        *,
+        amount_minor: int | None = None,
+        refund_id: uuid.UUID | None = None,
     ) -> OutboxEvent:
         """Insert an event describing the payment's current state.
 
@@ -36,7 +41,8 @@ class OutboxService:
             event_id=event_id,
             event_type=event_type,
             payment_id=payment.id,
-            amount_minor=payment.amount_minor,
+            amount_minor=payment.amount_minor if amount_minor is None else amount_minor,
+            refund_id=refund_id,
             currency=payment.currency,
             status=payment.status.value,
             occurred_at=datetime.now(tz=UTC),

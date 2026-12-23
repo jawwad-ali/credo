@@ -31,10 +31,15 @@ class PaymentEventType(StrEnum):
     succeeded = "PaymentSucceeded"
     failed = "PaymentFailed"
     refunded = "PaymentRefunded"
+    refund_failed = "PaymentRefundFailed"
 
 
 class PaymentEvent(BaseModel):
-    """The payload carried for every payments event."""
+    """The payload carried for every payments event.
+
+    For the two refund events ``amount_minor`` is the refund's amount, not the
+    payment's.
+    """
 
     event_id: uuid.UUID
     event_type: PaymentEventType
@@ -44,3 +49,4 @@ class PaymentEvent(BaseModel):
     status: str
     occurred_at: datetime
     version: int = EVENT_VERSION
+    refund_id: uuid.UUID | None = None

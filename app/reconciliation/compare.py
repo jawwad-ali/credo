@@ -7,8 +7,9 @@ The two sides are matched on the Stripe PaymentIntent id. Each side answers "did
 money move?": Stripe by the intent being ``succeeded``, we by having ledger entries.
 At most one break is reported per payment, the one closest to the money.
 
-Refunds are not built yet, so a payment's ledger amount is simply what was debited
-to cash for it.
+A refunded payment still counts as money received: Stripe keeps its intent
+``succeeded`` and the amount unchanged, and our capture stays in the ledger beside the
+entries that return it. Refunds themselves are not compared with Stripe's yet.
 """
 
 import uuid
@@ -16,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.payments.models import PaymentStatus
+from app.payments.models import MONEY_RECEIVED_STATUSES, PaymentStatus
 from app.reconciliation.models import BreakKind
 
 _PROVIDER_SUCCEEDED = "succeeded"
@@ -75,7 +76,7 @@ def find_breaks(ours: Sequence[LedgerRecord], theirs: Sequence[ProviderRecord]) 
 
 def _classify(ours: LedgerRecord, theirs: ProviderRecord | None) -> BreakKind | None:
     posted = ours.ledger_amount_minor is not None
-    we_claim_money = posted or ours.status is PaymentStatus.succeeded
+    we_claim_money = posted or ours.status in MONEY_RECEIVED_STATUSES
 
     if theirs is None:
         return BreakKind.missing_in_provider if we_claim_money else None
@@ -85,7 +86,7 @@ def _classify(ours: LedgerRecord, theirs: ProviderRecord | None) -> BreakKind | 
         return BreakKind.missing_in_ledger
     if (ours.ledger_amount_minor, ours.currency) != (theirs.amount_minor, theirs.currency):
         return BreakKind.amount_mismatch
-    if ours.status is not PaymentStatus.succeeded:
+    if ours.status not in MONEY_RECEIVED_STATUSES:
         return BreakKind.status_mismatch
     return None
 

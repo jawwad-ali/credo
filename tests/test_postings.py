@@ -6,7 +6,12 @@ import pytest
 
 from app.accounts.constants import CASH_ACCOUNT_ID, FEES_ACCOUNT_ID
 from app.ledger.service import validate_postings
-from app.payments.postings import build_capture_postings, calculate_fee
+from app.payments.postings import (
+    build_capture_postings,
+    build_refund_postings,
+    build_refund_reversal_postings,
+    calculate_fee,
+)
 
 _MERCHANT = uuid.uuid4()
 
@@ -41,3 +46,25 @@ def test_capture_postings_balance(amount: int) -> None:
     by_account = {p.account_id: p.amount_minor for p in postings}
     assert by_account[CASH_ACCOUNT_ID] == amount
     assert by_account.get(_MERCHANT, 0) + by_account[FEES_ACCOUNT_ID] == amount
+
+
+def test_a_refund_takes_the_whole_amount_from_the_merchant_and_no_fee_back() -> None:
+    postings = build_refund_postings(1500, "USD", _MERCHANT)
+    validate_postings(postings)
+    assert {(p.account_id, p.direction.value, p.amount_minor) for p in postings} == {
+        (_MERCHANT, "debit", 1500),
+        (CASH_ACCOUNT_ID, "credit", 1500),
+    }
+
+
+def test_a_failed_refund_is_the_same_two_legs_the_other_way_round() -> None:
+    refund = build_refund_postings(1500, "USD", _MERCHANT)
+    reversal = build_refund_reversal_postings(1500, "USD", _MERCHANT)
+    validate_postings(reversal)
+    assert [(p.account_id, p.direction) for p in reversal] != [
+        (p.account_id, p.direction) for p in refund
+    ]
+    assert {(p.account_id, p.direction) for p in reversal} == {
+        (CASH_ACCOUNT_ID, "debit"),
+        (_MERCHANT, "credit"),
+    }

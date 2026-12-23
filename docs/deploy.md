@@ -123,6 +123,11 @@ ECR scan results are checked before a deploy:
 | `/credo/web/dashboard_password_hash`, `/credo/web/session_password` | web | from `set-password` |
 | `/credo/web/stripe_publishable_key` | web | `pk_test_...` |
 
+The Stripe webhook endpoint must send `payment_intent.succeeded`,
+`payment_intent.payment_failed`, `refund.created`, `refund.updated`, `refund.failed` and
+`charge.refund.updated`. Refunds were added after the last AWS run and have not been run on
+AWS; migration `0011` applies at the next deploy.
+
 The owner types the dashboard password into a hidden prompt, which stores only its hash:
 
 ```powershell

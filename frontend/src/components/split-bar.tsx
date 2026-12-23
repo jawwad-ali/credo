@@ -34,6 +34,12 @@ export function SplitBar({ split, currency }: { split: Split; currency: string }
           </li>
         ))}
       </ul>
+      {split.refunded > 0 ? (
+        <p className="mt-3 text-sm text-muted">
+          <Money amountMinor={split.refunded} currency={currency} /> has been refunded to the
+          customer. It comes out of the merchant’s balance, and the fees are not returned.
+        </p>
+      ) : null}
       {split.loss > 0 ? (
         <p className="mt-3 text-sm text-danger">
           Stripe charged <Money amountMinor={split.stripeFee ?? 0} currency={currency} />, more than

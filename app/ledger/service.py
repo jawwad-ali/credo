@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.accounts.constants import CASH_ACCOUNT_ID
+from app.accounts.constants import CASH_ACCOUNT_ID, FEES_ACCOUNT_ID
 from app.accounts.models import Account
 from app.db.filters import equals_any
 from app.ledger.exceptions import InvalidPostingError, UnbalancedTransactionError
@@ -109,15 +109,23 @@ class LedgerService:
     async def captured_totals(self, payment_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
         """Money received per payment. A payment with no capture is absent.
 
-        Only debits to CASH count. A payment also has other debits (the Stripe
-        fee), and adding those in would overstate what the customer paid.
+        Only the capture's debit to CASH counts. A payment has other debits too (the
+        Stripe fee, a refund that was turned down), and adding those in would
+        overstate what the customer paid. A capture is the one transaction that
+        earns the platform its fee.
         """
+        captures = select(LedgerEntry.transaction_id).where(
+            equals_any(LedgerEntry.payment_id, payment_ids),
+            LedgerEntry.account_id == FEES_ACCOUNT_ID,
+            LedgerEntry.direction == LedgerDirection.credit,
+        )
         stmt = (
             select(LedgerEntry.payment_id, func.sum(LedgerEntry.amount_minor))
             .where(
                 equals_any(LedgerEntry.payment_id, payment_ids),
                 LedgerEntry.account_id == CASH_ACCOUNT_ID,
                 LedgerEntry.direction == LedgerDirection.debit,
+                LedgerEntry.transaction_id.in_(captures),
             )
             .group_by(LedgerEntry.payment_id)
         )

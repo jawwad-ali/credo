@@ -28,6 +28,9 @@ def _theirs(status: str = "succeeded", amount: int = 1000, currency: str = "USD"
     ("ours", "theirs"),
     [
         pytest.param(_ours(), _theirs(), id="both-succeeded-same-amount"),
+        # Stripe leaves a refunded intent succeeded and its amount as it was.
+        pytest.param(_ours(PaymentStatus.refunded), _theirs(), id="refunded-in-full"),
+        pytest.param(_ours(PaymentStatus.partially_refunded), _theirs(), id="refunded-in-part"),
         pytest.param(
             _ours(PaymentStatus.failed, None),
             _theirs("requires_payment_method"),
@@ -56,6 +59,12 @@ def test_agreement_is_not_a_break(ours: LedgerRecord | None, theirs: ProviderRec
         ),
         pytest.param(_ours(), None, BreakKind.missing_in_provider, id="stripe-has-nothing"),
         pytest.param(_ours(intent_id=None), None, BreakKind.missing_in_provider, id="no-intent-id"),
+        pytest.param(
+            _ours(PaymentStatus.refunded, None),
+            None,
+            BreakKind.missing_in_provider,
+            id="refunded-here-unknown-to-stripe",
+        ),
         pytest.param(_ours(), _theirs(amount=900), BreakKind.amount_mismatch, id="amount"),
         pytest.param(_ours(posted=2000), _theirs(), BreakKind.amount_mismatch, id="double-post"),
         pytest.param(_ours(), _theirs(currency="EUR"), BreakKind.amount_mismatch, id="currency"),

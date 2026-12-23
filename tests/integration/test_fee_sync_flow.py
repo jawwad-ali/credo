@@ -248,3 +248,13 @@ async def test_reconciliation_is_not_confused_by_the_fee_entries(
     stripe = _FakeStripeList(PaymentIntentSummary("pi_1", "succeeded", 1500, "USD", now, {}))
 
     assert await ReconciliationService(session, stripe).run(now.date()) == []
+
+
+async def test_a_payment_refunded_before_its_fee_arrived_still_gets_it(
+    session: AsyncSession, db_engine: AsyncEngine
+) -> None:
+    payment = await _payment(session, "pi_refunded")
+    payment.status = PaymentStatus.refunded
+    await session.commit()
+
+    assert await _sync(db_engine, _FakeFees({"pi_refunded": _fee("pi_refunded")})).run_once() == 1

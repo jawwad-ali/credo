@@ -12,7 +12,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.accounts.constants import DEFAULT_CURRENCY
-from app.payments.models import PaymentStatus
+from app.payments.models import PaymentStatus, RefundStatus
 
 
 class CreatePaymentRequest(BaseModel):
@@ -65,3 +65,26 @@ class CreatePaymentResponse(PaymentResponse):
     a frontend would use to confirm the card."""
 
     client_secret: str | None = None
+
+
+class RefundRequest(BaseModel):
+    """Body for POST /payments/{id}/refund. No body, or no amount, means all that is left."""
+
+    # A misspelt field must be rejected: ignored, it would turn a partial refund into a full one.
+    model_config = ConfigDict(extra="forbid")
+
+    amount_minor: int | None = Field(
+        default=None, gt=0, description="Amount in the smallest unit, e.g. cents."
+    )
+
+
+class RefundResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    payment_id: uuid.UUID
+    status: RefundStatus
+    amount_minor: int
+    currency: str
+    stripe_refund_id: str | None
+    created_at: datetime

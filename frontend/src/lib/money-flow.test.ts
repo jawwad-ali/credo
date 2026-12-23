@@ -39,6 +39,7 @@ test("a $15.00 payment splits into merchant, Stripe and what the platform keeps"
     stripeFee: 74,
     kept: 14,
     loss: 0,
+    refunded: 0,
   });
 });
 
@@ -91,6 +92,34 @@ test("each transaction is listed on its own and balances", () => {
       ["Customer’s payment", 1500, 1500],
       ["Stripe’s fee", 74, 74],
     ],
+  );
+});
+
+const refund = (amount: number, id = "refund") => [
+  leg(id, MERCHANT_ID, "debit", amount),
+  leg(id, CASH_ID, "credit", amount),
+];
+const returned = (amount: number) => [
+  leg("returned", CASH_ID, "debit", amount),
+  leg("returned", MERCHANT_ID, "credit", amount),
+];
+
+test("refunds are added up and leave the original split alone", () => {
+  const split = splitOf([...capture(1500, 88), ...refund(500), ...refund(200, "second")]);
+  assert.equal(split?.refunded, 700);
+  assert.equal(split?.paid, 1500);
+  assert.equal(split?.merchant, 1412);
+});
+
+test("a refund the bank turned down is not a second payment", () => {
+  const entries = [...capture(1500, 88), ...refund(1500), ...returned(1500)];
+  const split = splitOf(entries);
+  assert.equal(split?.paid, 1500);
+  assert.equal(split?.merchant, 1412);
+  assert.equal(split?.refunded, 0);
+  assert.deepEqual(
+    byTransaction(entries).map((t) => t.title),
+    ["Customer’s payment", "Refund to the customer", "Refund turned down, money back"],
   );
 });
 

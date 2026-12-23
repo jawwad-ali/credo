@@ -20,10 +20,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.events.schemas import PaymentEventType
 from app.outbox.service import OutboxService
 from app.payments.models import Payment, PaymentStatus
+from app.payments.refunds import RefundService
 from app.webhooks.models import WebhookEvent
 
 _SUCCEEDED = "payment_intent.succeeded"
 _FAILED = "payment_intent.payment_failed"
+# Each carries a Refund object. Which of them an account sends depends on its API version.
+_REFUND_EVENTS = frozenset(
+    {"refund.created", "refund.updated", "refund.failed", "charge.refund.updated"}
+)
+# A payment can only succeed from here. A late copy of the success event must not
+# pull a refunded payment back to "succeeded" and post its money a second time.
+_CAN_SUCCEED = (
+    PaymentStatus.created,
+    PaymentStatus.authorized,
+    PaymentStatus.captured,
+    PaymentStatus.failed,
+)
 
 
 class WebhookService:
@@ -47,6 +60,8 @@ class WebhookService:
             await self._mark_succeeded(event)
         elif event["type"] == _FAILED:
             await self._mark_failed(event)
+        elif event["type"] in _REFUND_EVENTS:
+            await RefundService(self._session).apply_provider_update(event["data"]["object"])
         # other event types are recorded for the log but need no action
 
         record.processed_at = datetime.now(tz=UTC)
@@ -60,7 +75,7 @@ class WebhookService:
 
     async def _mark_succeeded(self, event: dict[str, Any]) -> None:
         payment = await self._find_payment(event)
-        if payment is None or payment.status == PaymentStatus.succeeded:
+        if payment is None or payment.status not in _CAN_SUCCEED:
             return  # unknown PaymentIntent, or already handled -> nothing to do
         payment.status = PaymentStatus.succeeded
         # Emit the event in THIS transaction; the ledger is posted later by the

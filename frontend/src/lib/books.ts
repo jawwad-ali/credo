@@ -38,3 +38,28 @@ export function summariseBooks(accounts: readonly Account[]): Books {
   }
   return books;
 }
+
+export type Term = { label: string; amount: number; sign?: "equals" | "plus" | "minus" };
+
+/**
+ * The equation as the overview reads it, with no negative amounts: merchants who
+ * owe the platform (after refunds) are named that way and taken off at the end.
+ */
+export function termsOf(books: Books): Term[] {
+  const { cash, owedToMerchants, platformFees, stripeFees, elsewhere } = books;
+  const merchantsOwe = owedToMerchants < 0;
+  const terms: Term[] = [{ label: "Cash held", amount: cash }];
+  if (!merchantsOwe) {
+    terms.push({ label: "Owed to merchants", amount: owedToMerchants, sign: "equals" });
+  }
+  terms.push({ label: "Platform fees", amount: platformFees, sign: merchantsOwe ? "equals" : "plus" });
+  terms.push({ label: "Stripe fees", amount: stripeFees, sign: "minus" });
+  if (merchantsOwe) {
+    terms.push({ label: "Owed by merchants", amount: -owedToMerchants, sign: "minus" });
+  }
+  if (elsewhere !== 0) {
+    const sign = elsewhere > 0 ? "minus" : "plus";
+    terms.push({ label: "In other accounts", amount: Math.abs(elsewhere), sign });
+  }
+  return terms;
+}

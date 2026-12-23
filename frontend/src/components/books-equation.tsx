@@ -1,24 +1,8 @@
 import { Money } from "@/components/money";
 import { Problem } from "@/components/problem";
-import type { Books } from "@/lib/books";
+import { type Books, termsOf } from "@/lib/books";
 
 const SYMBOL = { equals: "=", plus: "+", minus: "−" } as const;
-
-type Term = { label: string; amount: number; sign?: keyof typeof SYMBOL };
-
-function termsOf(books: Books): Term[] {
-  const terms: Term[] = [
-    { label: "Cash held", amount: books.cash },
-    { label: "Owed to merchants", amount: books.owedToMerchants, sign: "equals" },
-    { label: "Platform fees", amount: books.platformFees, sign: "plus" },
-    { label: "Stripe fees", amount: books.stripeFees, sign: "minus" },
-  ];
-  if (books.elsewhere !== 0) {
-    const sign = books.elsewhere > 0 ? "minus" : "plus";
-    terms.push({ label: "In other accounts", amount: Math.abs(books.elsewhere), sign });
-  }
-  return terms;
-}
 
 /** Reads downwards like a receipt on narrow screens, across like a sum on wide ones. */
 export function BooksEquation({ books }: { books: Books }) {

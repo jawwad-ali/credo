@@ -28,6 +28,18 @@ class PaymentProviderError(Exception):
     """A call to Stripe failed (network, rate limit, bad key, unknown id)."""
 
 
+class RefundRejectedError(Exception):
+    """Stripe refused a refund; asking again would get the same answer."""
+
+
+@dataclass(frozen=True)
+class RefundResult:
+    """What Stripe answers when asked for a refund."""
+
+    id: str
+    status: str
+
+
 @dataclass(frozen=True)
 class PaymentIntentResult:
     """The parts of a Stripe PaymentIntent the app stores/returns."""
@@ -70,6 +82,15 @@ class PaymentGateway(Protocol):
         metadata: dict[str, str],
     ) -> PaymentIntentResult: ...
 
+    async def create_refund(
+        self,
+        *,
+        intent_id: str,
+        amount_minor: int,
+        idempotency_key: str,
+        metadata: dict[str, str],
+    ) -> RefundResult: ...
+
     def construct_event(self, payload: bytes, signature_header: str) -> dict[str, Any]: ...
 
 
@@ -104,6 +125,34 @@ class StripeGateway:
             client_secret=intent.client_secret,
             status=intent.status,
         )
+
+    async def create_refund(
+        self,
+        *,
+        intent_id: str,
+        amount_minor: int,
+        idempotency_key: str,
+        metadata: dict[str, str],
+    ) -> RefundResult:
+        """Ask Stripe to give money back. The outcome arrives later, by webhook."""
+
+        def create() -> RefundResult:
+            refund = stripe.Refund.create(
+                payment_intent=intent_id,
+                amount=amount_minor,
+                metadata=metadata,
+                api_key=self._secret_key,
+                idempotency_key=idempotency_key,
+            )
+            return RefundResult(id=refund.id, status=str(refund.status))
+
+        try:
+            return await run_in_threadpool(create)
+        except stripe.InvalidRequestError as exc:
+            raise RefundRejectedError(exc.user_message or str(exc)) from exc
+        except stripe.StripeError as exc:
+            # No clear answer: the refund may or may not exist at Stripe.
+            raise PaymentProviderError(str(exc)) from exc
 
     async def list_payment_intents(
         self, *, created_from: datetime, created_to: datetime

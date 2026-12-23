@@ -20,6 +20,15 @@ little later, so it is booked as a second transaction:
   * Credit CASH         stripe_fee  (that money never reaches us)
 
 After both, CASH equals what Stripe actually pays out.
+
+A refund comes wholly out of the merchant's balance: neither the platform fee nor
+Stripe's fee is given back.
+
+  * Debit  MERCHANT  refund        (the merchant owes this much less, or owes us)
+  * Credit CASH      refund        (the money went back to the customer)
+
+If the customer's bank later turns the refund down, the same two legs are posted
+the other way round. Nothing is ever edited.
 """
 
 import uuid
@@ -66,4 +75,28 @@ def build_stripe_fee_postings(fee_minor: int, currency: str) -> list[Posting]:
     return [
         Posting.debit(STRIPE_FEES_ACCOUNT_ID, fee_minor, currency),
         Posting.credit(CASH_ACCOUNT_ID, fee_minor, currency),
+    ]
+
+
+def build_refund_postings(
+    amount_minor: int,
+    currency: str,
+    merchant_account_id: uuid.UUID,
+) -> list[Posting]:
+    """Build the two legs for money returned to the customer."""
+    return [
+        Posting.debit(merchant_account_id, amount_minor, currency),
+        Posting.credit(CASH_ACCOUNT_ID, amount_minor, currency),
+    ]
+
+
+def build_refund_reversal_postings(
+    amount_minor: int,
+    currency: str,
+    merchant_account_id: uuid.UUID,
+) -> list[Posting]:
+    """Build the two legs that undo a refund the customer's bank turned down."""
+    return [
+        Posting.debit(CASH_ACCOUNT_ID, amount_minor, currency),
+        Posting.credit(merchant_account_id, amount_minor, currency),
     ]

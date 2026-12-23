@@ -36,7 +36,12 @@ from app.core.config import Settings, get_settings
 from app.core.security import hash_api_key
 from app.db.session import get_db
 from app.main import create_app
-from app.payments.stripe_gateway import PaymentIntentResult, StripeGateway, get_payment_gateway
+from app.payments.stripe_gateway import (
+    PaymentIntentResult,
+    RefundResult,
+    StripeGateway,
+    get_payment_gateway,
+)
 
 _API_KEY = "test-key"
 _WEBHOOK_SECRET = "whsec_test_secret"
@@ -46,6 +51,9 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 class _FakeStripeGateway(StripeGateway):
     """Test gateway: fakes PaymentIntent creation (no network) while keeping the
     real webhook signature verification (local crypto) inherited from StripeGateway."""
+
+    # Set by a test to make Stripe refuse a refund, or not answer at all.
+    refund_error: Exception | None = None
 
     async def create_payment_intent(
         self,
@@ -61,6 +69,18 @@ class _FakeStripeGateway(StripeGateway):
             client_secret=f"pi_test_{payment_id}_secret",
             status="requires_payment_method",
         )
+
+    async def create_refund(
+        self,
+        *,
+        intent_id: str,
+        amount_minor: int,
+        idempotency_key: str,
+        metadata: dict[str, str],
+    ) -> RefundResult:
+        if self.refund_error is not None:
+            raise self.refund_error
+        return RefundResult(id=f"re_test_{metadata['refund_id']}", status="succeeded")
 
 
 def _fake_gateway() -> _FakeStripeGateway:
@@ -127,7 +147,7 @@ async def _reset_mutable_tables(db_engine: AsyncEngine) -> AsyncGenerator[None, 
             text(
                 "TRUNCATE ledger_entries, payments, idempotency_keys, outbox, "
                 "webhook_events, processed_events, notifications, reconciliation_breaks, "
-                "stripe_fees "
+                "stripe_fees, refunds "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -143,8 +163,14 @@ async def session(db_engine: AsyncEngine) -> AsyncGenerator[AsyncSession, None]:
 
 
 @pytest.fixture
+def gateway() -> _FakeStripeGateway:
+    """The fake Stripe the API of one test talks to."""
+    return _fake_gateway()
+
+
+@pytest.fixture
 async def api_client(
-    db_engine: AsyncEngine, redis_client: Redis
+    db_engine: AsyncEngine, redis_client: Redis, gateway: _FakeStripeGateway
 ) -> AsyncGenerator[AsyncClient, None]:
     app = create_app()
     factory = async_sessionmaker(db_engine, expire_on_commit=False)
@@ -155,7 +181,7 @@ async def api_client(
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[get_settings] = lambda: Settings(api_key_hash=hash_api_key(_API_KEY))
-    app.dependency_overrides[get_payment_gateway] = _fake_gateway
+    app.dependency_overrides[get_payment_gateway] = lambda: gateway
     app.dependency_overrides[get_redis] = lambda: redis_client
 
     transport = ASGITransport(app=app)

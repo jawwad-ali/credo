@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summariseBooks } from "./books.ts";
+import { summariseBooks, termsOf } from "./books.ts";
 import { formatMoney } from "./money.ts";
 import type { Account } from "./types.ts";
 
@@ -60,4 +60,21 @@ test("money is formatted with the currency's own decimals", () => {
   assert.equal(formatMoney(125000, "USD"), "$1,250.00");
   assert.equal(formatMoney(-5, "USD"), "-$0.05");
   assert.equal(formatMoney(1500, "JPY"), "¥1,500");
+});
+
+
+test("merchants who owe after a refund are named so, with no negative amount", () => {
+  // The $15.00 payment refunded in full: the merchant now owes the $0.88 fee.
+  const books = summariseBooks([
+    account("01", "cash", -74),
+    account("02", "fees", -88),
+    account("04", "fees", 74),
+    account("10", "merchant", 88),
+  ]);
+  const terms = termsOf(books).map(({ label, amount, sign }) => [sign, label, amount]);
+  assert.deepEqual(terms.slice(1), [
+    ["equals", "Platform fees", 88],
+    ["minus", "Stripe fees", 74],
+    ["minus", "Owed by merchants", 88],
+  ]);
 });

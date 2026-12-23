@@ -37,6 +37,23 @@ class PaymentStatus(StrEnum):
     partially_refunded = "partially_refunded"
 
 
+# The customer's money reached us, whether or not some of it has gone back since.
+MONEY_RECEIVED_STATUSES = (
+    PaymentStatus.succeeded,
+    PaymentStatus.partially_refunded,
+    PaymentStatus.refunded,
+)
+
+
+class RefundStatus(StrEnum):
+    """pending -> succeeded or failed. A succeeded refund can still fail later (the
+    customer's bank may turn it down); failed is final."""
+
+    pending = "pending"
+    succeeded = "succeeded"
+    failed = "failed"
+
+
 class Payment(Base):
     __tablename__ = "payments"
     __table_args__ = (CheckConstraint("amount_minor > 0", name="ck_payments_amount_positive"),)
@@ -90,4 +107,36 @@ class StripeFee(Base):
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+    )
+
+
+class Refund(Base):
+    """Money given back from one payment, in full or in part.
+
+    The row is written before Stripe is asked and stays ``pending`` until a webhook
+    reports what happened, so an unanswered refund still holds its share of the money.
+    """
+
+    __tablename__ = "refunds"
+    __table_args__ = (CheckConstraint("amount_minor > 0", name="ck_refunds_amount_positive"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    payment_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("payments.id"), index=True)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(3))
+    status: Mapped[RefundStatus] = mapped_column(
+        Enum(RefundStatus, name="refund_status"),
+        default=RefundStatus.pending,
+    )
+    # NULL until Stripe has answered.
+    stripe_refund_id: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
     )
