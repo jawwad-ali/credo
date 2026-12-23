@@ -36,7 +36,11 @@ permissions:
 env:
   AWS_REGION: eu-north-1
   # The role only accepts jawwad-ali/credo on main (see its trust policy in docs/deploy.md).
-  AWS_DEPLOY_ROLE_ARN: arn:aws:iam::375760496265:role/credo-github-deploy
+  # The account number is a secret only so that GitHub hides it in the public logs.
+  AWS_DEPLOY_ROLE_ARN: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/credo-github-deploy
+  # Build records are downloadable files that would carry the account number too.
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+  DOCKER_BUILD_SUMMARY: "false"
   ECR_REPOSITORY: credo
   ECR_WEB_REPOSITORY: credo-web
 

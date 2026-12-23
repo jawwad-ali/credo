@@ -1,4 +1,4 @@
-"""ReconciliationBreak ORM model (spec section 8).
+"""ReconciliationBreak ORM model.
 
 A "break" is one disagreement between our ledger and the payment provider on a
 given day. The job only records it; it never edits money to make the two agree,

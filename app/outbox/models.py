@@ -1,4 +1,4 @@
-"""OutboxEvent ORM model — the transactional outbox (spec sections 8 & 10).
+"""OutboxEvent ORM model — the transactional outbox.
 
 In the SAME DB transaction that changes payment state, we insert a row here
 describing what happened. A separate relay process later reads unpublished rows,

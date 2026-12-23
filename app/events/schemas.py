@@ -1,4 +1,4 @@
-"""Event contract for the payments event stream (spec section 10).
+"""Event contract for the payments event stream.
 
 One Pydantic model, ``PaymentEvent``, is the shape every payments event takes on
 the ``payments.events`` topic. The producer (the outbox) builds it, the relay
@@ -19,7 +19,7 @@ EVENT_VERSION = 1
 
 
 class PaymentEventType(StrEnum):
-    """The payment lifecycle events we publish (spec section 10).
+    """The payment lifecycle events we publish.
 
     The member name is our internal handle; the value is the string that travels
     on the wire and is matched by consumers.

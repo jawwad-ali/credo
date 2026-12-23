@@ -1,5 +1,5 @@
-"""Payment ORM models: the payment and its status enum (the state machine, spec
-section 12), plus the Stripe processing fee recorded against a payment.
+"""Payment ORM models: the payment and its status enum (the state
+machine), plus the Stripe processing fee recorded against a payment.
 
 Money is stored as an integer in the smallest currency unit (`amount_minor`),
 never a float, so arithmetic is exact. A CHECK constraint keeps it positive.

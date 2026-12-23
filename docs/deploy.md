@@ -1,13 +1,14 @@
 # Deployment: AWS, three tiers
 
 Status (23 December 2026): the three-tier layout ran on AWS, took a test payment through to the
-ledger and was destroyed again (section 10). The earlier single-server layout ran on 14 and
-20 December (section 9).
+ledger and was destroyed again (section 10). The daily reconciliation ran there the same night
+(section 11). The earlier single-server layout ran on 14 and 20 December (section 9).
 
 Kept between sessions (no hourly charge): the VPC, subnets, security groups, ECR repositories
 `credo` and `credo-web`, IAM roles, SSM parameters, log groups, the budget alert and the
-Terraform state bucket. Created per session, then destroyed: NAT gateway and its address, two
-EC2 servers, RDS and CloudFront.
+Terraform state bucket, the reconciliation reports bucket and the alerts topic. Created per
+session, then destroyed: NAT gateway and its address, two EC2 servers, RDS, CloudFront, and the
+reconciliation function with its schedule and alarms.
 
 Terraform runs as the IAM user `credo-terraform`.
 
@@ -346,8 +347,34 @@ page does not show it); it was read from the API.
 **Not checked in this run:** an automatic deploy from a push while these servers were up, a
 rollback on the web server, load, and downtime during the redeploy.
 
-## 11. Not built
+## 11. Daily reconciliation on AWS (23 December 2026)
 
-- Reconciliation on AWS (S3 report, Lambda, EventBridge). The job runs locally (Phase 5).
-  Do not claim Lambda or EventBridge until it exists.
+```
+EventBridge Scheduler ──► Lambda (the API's own image, inside the VPC)
+   once a day                │  reads the ledger from RDS and the payments from Stripe
+                             ├─► reconciliation_breaks in the database
+                             └─► one JSON report per day in S3
+CloudWatch alarms ──► SNS ──► email
+```
+
+Each run checks the three days before it was due, so a missed run or a late settlement is picked
+up by the next one. The function reads the database password and the Stripe test key on every
+run and refuses a live key. The S3 bucket is private, encrypted and versioned.
+
+**What was seen:**
+
+- EventBridge started the function itself; it was not started by hand.
+- One report per day landed in S3.
+- The reports listed differences. That was expected: the database was new, while the Stripe test
+  account still held older payments.
+- The "no run in 24 hours" alarm emailed as soon as it was created, because the job had not run
+  yet, and went back to OK after the first run.
+
+The other two alarms (a run failed, a run took over 10 minutes) were created but not triggered.
+
+Screenshots: `docs/screenshots/19` to `24`.
+
+## 12. Not built
+
+- Comparing refunds with Stripe in the daily check. Refunds have run only on the local stack.
 - A Debian fix for `util-linux` is still to be checked.

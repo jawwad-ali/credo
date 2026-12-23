@@ -1,4 +1,4 @@
-"""IdempotencyKey ORM model (spec section 9).
+"""IdempotencyKey ORM model.
 
 When a client sends a write with an `Idempotency-Key`, we store the key, a
 fingerprint of the request, and (once done) the response we produced. On a replay:

@@ -76,10 +76,14 @@ After every run: every succeeded payment had a receipt, no transaction was
 unbalanced, no payment was posted twice, and every account balance equalled the sum
 of its ledger entries.
 
-## Next steps (not done)
+## After this run
 
-1. Call Stripe outside the database transaction. The payment id must then be derived
-   from the idempotency key, so that a retry sends Stripe identical parameters.
-2. Run several API processes (the image starts one).
-3. Give the topic several partitions and run several ledger workers. All payments
+**Done, not measured again:** Stripe is now called outside the database transaction, and the
+payment id is derived from the idempotency key, so a retry sends Stripe identical parameters.
+This removes limit 1. The numbers above are from before that change.
+
+**Not done:**
+
+1. Run several API processes (the image starts one).
+2. Give the topic several partitions and run several ledger workers. All payments
    update the same account balance rows, which will probably be the next limit.

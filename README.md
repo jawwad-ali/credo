@@ -1,23 +1,47 @@
 # Credo
 
-**Production-grade payments API with a double-entry ledger** — Stripe (test mode), Kafka event processing, and daily reconciliation. Built with FastAPI, PostgreSQL, Redis, and Docker.
+**Payments API with a double-entry ledger**: Stripe (test mode), Kafka events, refunds and a daily check of the books against Stripe. FastAPI and PostgreSQL behind a Next.js dashboard, deployed on AWS with Terraform.
 
+![CI](https://img.shields.io/github/actions/workflow/status/jawwad-ali/credo/ci.yml?style=flat-square&label=CI)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
-![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
-![CI](https://img.shields.io/github/actions/workflow/status/jawwad-ali/credo/ci.yml?style=flat-square&label=CI)
-![Last commit](https://img.shields.io/github/last-commit/jawwad-ali/credo?style=flat-square)
+![Kafka](https://img.shields.io/badge/Kafka-231F20?style=flat-square&logo=apachekafka&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-000?style=flat-square&logo=nextdotjs&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-844FBA?style=flat-square&logo=terraform&logoColor=white)
 
-> ***Credo*** is Latin for *"I trust"* — the root of the word **credit**. Every payment is an act of trust; a double-entry ledger is how you keep it honest.
+**[Read the case study](https://www.alijawwad.com/projects/credo)** · [AWS deployment](./docs/deploy.md) · [Load test](./perf/load-report.md) · [Dashboard](./frontend/README.md)
 
-> ⚠️ **Learning + portfolio project. No real money — Stripe TEST mode only.** Built phase by phase. Full spec: [`payment-platform-plan.md`](./payment-platform-plan.md). **Current status: Phase 6 (scale and load test) done locally.**
+> **Learning and portfolio project. No real money: Stripe test mode only.** There is no live
+> demo, because the AWS servers run only during work sessions.
 
 ## About
 
-Credo is a payments backend designed the way a real one has to be: correct under concurrency, reliable under failure, and provably scalable. It centers on a double-entry ledger (every peso accounted for), idempotent write APIs (no double charges), an outbox-backed Kafka event flow (no lost events), and a daily reconciliation job that flags ledger-vs-provider breaks. A polished Next.js dashboard sits on top.
+A customer double-clicks. A reply gets lost and the app asks again. Stripe sends the same notice
+twice. A server stops halfway. Credo treats all of these as normal: each payment is charged once,
+every cent is written down on both sides of a ledger, and once a day the ledger is compared with
+what Stripe says.
+
+*Credo* is Latin for "I trust", the root of the word *credit*.
+
+![A test payment in the dashboard: where the $78.89 went, and the ledger entries whose debits and credits match](./docs/screenshots/15-live-ledger.png)
+
+## How a payment travels
+
+```mermaid
+flowchart LR
+  Client -->|Idempotency-Key| API[FastAPI]
+  API -->|create payment| Stripe
+  Stripe -->|signed webhook| API
+  API -->|status + event, one transaction| DB[(PostgreSQL)]
+  DB --> Relay[outbox relay] --> Kafka
+  Kafka --> Ledger[ledger worker] --> DB
+  Kafka --> Notify[notification service]
+  Stripe -->|its fee, a little later| Fee[fee-sync worker] --> DB
+  Daily[daily reconciliation] --> DB
+  Daily --> Stripe
+```
 
 ## Where a $15.00 payment goes
 
@@ -72,38 +96,49 @@ payouts); an attempt Stripe never answered is not sent again after 23 hours, so 
 stays held until a webhook arrives or someone checks Stripe; reconciliation does not yet
 compare refunds with Stripe's.
 
-## Engineering focus (what it demonstrates)
+## What it does
 
-- **Double-entry ledger** — immutable entries; `sum(debits) == sum(credits)` enforced and tested; money stored as integer minor units (never floats).
-- **Idempotency** — every write API keyed by `Idempotency-Key`; replays return the stored response, mismatched bodies return `409`.
-- **Event-driven** — the transactional **outbox pattern** over Kafka; idempotent consumers (exactly-once *effects* over at-least-once delivery).
-- **Reconciliation** — a scheduled job that compares the ledger against the provider and records every break.
-- **Ops** — structured JSON logs with a per-request correlation ID, liveness/readiness probes, Docker, CI/CD, and a k6-proven scaling story.
+- **Double-entry ledger.** Debits always equal credits, checked on every write and in tests.
+  Money is whole cents, never decimals. Corrections add new entries; the code never edits old
+  ones (the database itself would still allow it).
+- **Idempotency.** Every write needs an `Idempotency-Key`. A repeat gets the stored answer, and
+  the same key with a different body gets `409`.
+- **Outbox over Kafka.** A payment's new status and its event are saved in one transaction, so an
+  event cannot be lost. Consumers may see an event twice and still act once.
+- **Reconciliation.** A daily job compares the ledger with Stripe and stores every difference. On
+  AWS it runs on EventBridge and Lambda, files reports in S3, and emails if it fails or never runs.
+- **Deploys.** A push to `main` runs the tests, builds the images and updates the servers. A
+  release that crashes is put back to the previous one. GitHub holds no AWS keys (OIDC). AWS scans
+  every image for known holes, but the result is read by hand and does not block a deploy.
+- **Network.** Only CloudFront faces the internet. The servers and the database have no public
+  address, and there is no SSH port.
 
 ## Tech stack
 
 | Layer | Choice |
 |------|--------|
 | API | Python 3.12 · FastAPI · Pydantic v2 |
-| Data | PostgreSQL · SQLAlchemy 2.0 (async) · Alembic |
-| Cache / rate limit | Redis |
-| Events | Kafka + outbox *(Phase 3)* |
-| Payments | Stripe, test mode *(Phase 2)* |
-| Frontend | Next.js · React · TypeScript *(Phase 8)* |
-| Infra | Docker · docker-compose · GitHub Actions · k6 · AWS free tier |
+| Data | PostgreSQL 16 · SQLAlchemy 2.0 (async) · Alembic |
+| Rate limit | Redis |
+| Events | Kafka with a transactional outbox |
+| Payments | Stripe, test mode |
+| Dashboard | Next.js · React · TypeScript |
+| Infra | Terraform · AWS (CloudFront, EC2, RDS, Lambda, EventBridge, S3) · Docker · GitHub Actions |
+| Load test | k6 |
 
 ## Project layout
 
 ```
-app/
-  main.py          app factory + lifespan
-  core/            config, JSON logging, correlation-id middleware
-  db/              async engine, session, Base
-  cache/           async Redis client
-  health/          /healthz + /readyz  (router -> service -> schemas)
-  api/v1/          versioned API router (business routes attach here)
-alembic/           async migration environment
-tests/             pytest (async)
+app/                    the API and its background jobs
+  payments/  ledger/  accounts/  webhooks/  reconciliation/
+  outbox/ messaging/ events/ consumers/     from database to Kafka and back
+  workers/              relay, ledger worker, fee sync
+notification_service/   the one separate service: receipts from Kafka events
+frontend/               operator dashboard (Next.js)
+infra/                  Terraform for AWS
+perf/                   load test, index and partition reports
+docs/                   AWS deployment, with screenshots
+tests/                  pytest; integration tests start their own Postgres, Kafka and Redis
 ```
 
 ## Getting started
@@ -169,7 +204,9 @@ docker compose run --rm -T ledger-partitions
 
 On one laptop, with Stripe faked as a 300 ms pause and four API processes, the whole
 pipeline sustained **25 payments/s for 5 minutes** with no errors and p95 585 ms.
-The 200–500/s design peak is **not** reached; the report explains where it is limited:
+
+The design peak of 200–500/s was **not reached**. One reason, a database connection held while
+waiting for Stripe, has since been fixed but not measured again. The rest is in
 [`perf/load-report.md`](./perf/load-report.md).
 
 ```bash
@@ -182,29 +219,20 @@ WORKERS=4 DURATION=5m perf/loadtest/run.sh "25"
 ruff check .          # lint
 ruff format --check . # formatting
 mypy app notification_service tests perf  # strict type checking
-pytest                # tests
+pytest                # tests (needs Docker running)
 ```
 
-## Roadmap
+## Status and limits
 
-| Phase | Scope | Status |
-|------:|-------|:------:|
-| 0 | Skeleton: app, logging, health, Docker, CI | ✅ |
-| 1 | Core payments + double-entry ledger + idempotency | ✅ |
-| 2 | Stripe test mode + webhooks | ✅ |
-| 3 | Kafka + outbox + idempotent ledger consumer | ✅ |
-| 4 | Notification microservice | ✅ |
-| 5 | Reconciliation (local → Lambda + EventBridge) | ✅ local · AWS in Phase 7 |
-| 6 | Scale & prove (indexes, partitioning, k6) | ✅ measured · peak target not reached |
-| 7 | Deploy to AWS free tier | ⬜ |
-| 8 | Next.js dashboard | ⬜ |
-| 9 | Case-study page | ⬜ |
+Everything above is built. The payment flow, automatic deploys, rollback and the daily check have
+each run on AWS; [`docs/deploy.md`](./docs/deploy.md) records what was tested and what was not.
 
-Payments are USD only: the ledger does no currency exchange, so other currencies are refused.
-
-Not built yet: a capture endpoint. The tests fake
-Stripe; the payment and refund flows have also been run against Stripe test mode.
+- **USD only.** The ledger does no currency exchange, so other currencies are refused.
+- **Refunds** have run against Stripe test mode on the local stack, not on AWS.
+- **One server per tier, in one AWS zone.** A normal deploy stops the API for about 10 seconds.
+- **No capture endpoint** and no payouts to merchants.
+- The automated tests fake Stripe.
 
 ## License
 
-[MIT](./LICENSE) © Ali Jawwad
+[MIT](./LICENSE) © [Ali Jawwad](https://www.alijawwad.com)

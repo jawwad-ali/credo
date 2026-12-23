@@ -1,4 +1,4 @@
-"""Idempotency service (spec section 9).
+"""Idempotency service.
 
 Lets a client safely retry a POST. The request is recorded under its
 Idempotency-Key before any side effect happens, and its response is stored when it

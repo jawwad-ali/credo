@@ -1,4 +1,4 @@
-"""WebhookEvent ORM model — the Stripe webhook dedupe log (spec section 9).
+"""WebhookEvent ORM model — the Stripe webhook dedupe log.
 
 Every webhook Stripe delivers is recorded here keyed by its event id. Because
 the id is the primary key, a duplicate delivery of the same event can never be

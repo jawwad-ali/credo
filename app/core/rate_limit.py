@@ -1,4 +1,4 @@
-"""Per-API-key rate limiting, counted in Redis (spec section 17).
+"""Per-API-key rate limiting, counted in Redis.
 
 Fixed window: a key's first request opens a window, every request in it adds one,
 and Redis deletes the counter when the window expires. Simple, but a client can

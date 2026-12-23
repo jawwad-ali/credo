@@ -1,4 +1,4 @@
-"""ProcessedEvent ORM model — a consumer's "already handled" log (spec section 10).
+"""ProcessedEvent ORM model — a consumer's "already handled" log.
 
 Kafka delivers at-least-once, so a consumer can see the same event twice. Before
 acting on an event, a consumer records (its group, the event id) here; the
